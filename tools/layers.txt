@@ -12,19 +12,24 @@
 [uses]
 alpaca-dsp:
 alpaca-sources:
-alpaca-core: alpaca-dsp alpaca-sources
-alpaca-desktop: alpaca-core
+alpaca-player: alpaca-dsp alpaca-sources
+alpaca-audio: alpaca-player
+alpaca-ui:
+alpaca-skin:
+alpaca-app: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-ffi: alpaca-app alpaca-dsp alpaca-player alpaca-skin
+alpaca-desktop: alpaca-app alpaca-player
 
 [only]
 mlua: alpaca-dsp
-walkit: alpaca-core
-symphonia: alpaca-core
-rustfft: alpaca-core
-cpal: alpaca-core
-coreaudio-rs: alpaca-core
-ureq: alpaca-core
-image: alpaca-core
-zip: alpaca-core
+walkit: alpaca-app alpaca-skin alpaca-ui
+symphonia: alpaca-player
+rustfft: alpaca-player
+ureq: alpaca-player
+cpal: alpaca-audio
+coreaudio-rs: alpaca-audio
+image: alpaca-skin
+zip: alpaca-skin
 winit: alpaca-desktop
 softbuffer: alpaca-desktop
 windows-sys: alpaca-desktop
@@ -33,3 +38,7 @@ objc2: alpaca-desktop
 [portable]
 alpaca-dsp
 alpaca-sources
+alpaca-ui
+# builds for both; it still asks the clock for its timings and looks for the system's
+# Arial and Tahoma by path (PLAN.md)
+alpaca-skin

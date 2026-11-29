@@ -23,27 +23,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "alpaca-core"
+name = "alpaca-app"
 version = "0.1.0"
 dependencies = [
+ "alpaca-audio",
  "alpaca-dsp",
+ "alpaca-player",
+ "alpaca-skin",
  "alpaca-sources",
- "coreaudio-rs 0.14.2",
- "cpal",
- "image",
- "rtrb",
- "rustfft",
- "symphonia",
- "ureq",
+ "alpaca-ui",
  "walkit",
  "zip",
+]
+
+[[package]]
+name = "alpaca-audio"
+version = "0.1.0"
+dependencies = [
+ "alpaca-player",
+ "coreaudio-rs 0.14.2",
+ "cpal",
 ]
 
 [[package]]
 name = "alpaca-desktop"
 version = "0.1.0"
 dependencies = [
- "alpaca-core",
+ "alpaca-app",
+ "alpaca-player",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -65,8 +72,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-ffi"
+version = "0.1.0"
+dependencies = [
+ "alpaca-app",
+ "alpaca-dsp",
+ "alpaca-player",
+ "alpaca-skin",
+]
+
+[[package]]
+name = "alpaca-player"
+version = "0.1.0"
+dependencies = [
+ "alpaca-dsp",
+ "alpaca-sources",
+ "rtrb",
+ "rustfft",
+ "symphonia",
+ "ureq",
+]
+
+[[package]]
+name = "alpaca-skin"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "walkit",
+ "zip",
+]
+
+[[package]]
 name = "alpaca-sources"
 version = "0.1.0"
+
+[[package]]
+name = "alpaca-ui"
+version = "0.1.0"
+dependencies = [
+ "walkit",
+]
 
 [[package]]
 name = "alsa"
