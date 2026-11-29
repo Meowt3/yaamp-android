@@ -59,15 +59,23 @@ app this grew from is the baseline (see [spikes/](spikes/README.md)).
 
 | | Baseline | Aim | Now |
 | --- | --- | --- | --- |
-| Classic skin playing (Alpaca Dark) | 47% of a core | under 2% | 5.4%, at any zoom |
-| Modern skin playing (walkit's) | 99% | under 3% | 5.0% |
+| Classic skin playing (walkit-classic) | 47% of a core | under 2% | 4.4% |
+| Modern skin playing (walkit's) | 99% | under 3% | 4.3% |
 | Bento playing, its one window 1196 by 798 | | | 8% |
 | MMD3 playing, with its scripts | | | 10% |
 | Playing with every window covered or the app hidden | | | 0.5% |
 | Nothing playing | 4% | 0, no wakeups | 0.0%, no steps |
 | Drawing one window | 4 to 20 ms a frame | | 16 to 45 microseconds |
-| Memory (footprint, as Activity Monitor shows it) | 75 MB | under 50 MB | 25 MB |
-| From the process starting to the first window | | under 150 ms | 190 to 250 ms |
+| Memory (footprint, as Activity Monitor shows it) | 75 MB | under 50 MB | 22 MB |
+| From the process starting to the first window | | under 150 ms | 130 to 180 ms |
+
+The first two rows, the memory and the start are the desktop shell's, measured on
+2026-11-30 with a minute of noise playing and the Mac nearly quiet (a load of 2 on ten
+cores); the rows between are still the Swift shell's of the week before. The same build in
+the Windows VM: classic 3.6 to 3.9% of a core, modern 5.2%, nothing playing 0.0%, 25 MB with
+nothing playing and 37 MB with a song (the working set, with the system's media controls
+loaded). Milkdrop in the classic skin's window on the Mac: 12.8% of a core at 30 frames a
+second, 3.5 ms of the main thread a frame, 68 MB.
 
 An effect adds what `cargo run --release --example effectcost` prints for it, two to three
 times over in the app, where the audio thread runs cold: all six that come with the app about
@@ -350,8 +358,11 @@ they come back in this order (What to do next has it too):
     it are gone), and is Winamp's Jump to file (J: every word typed has to be in the
     song's name) and Jump to time (Ctrl+J). Seen typed into on all three systems, pasted
     into on Windows and Linux; Command with V on the Mac was not pressed.
-  - [ ] Panels still lack: keys (Tab, the arrows, Space), a list that
-    scrolls, the wheel, and what a screen reader needs. Bold text on the Mac is the regular
+  - [x] Panels by the keys: Tab and Shift+Tab go through the list of pages and the rows
+    that can be set, the arrows set a slider, a choice or a switch and show another page,
+    Space or Return presses. What has the keys shows a line around it. Until Tab is
+    pressed every key but Escape stays the player's, as before.
+  - [ ] Panels still lack what a screen reader needs. Bold text on the Mac is the regular
     letters thickened, since walkit's `Font` reads the first face of a file and no weight
     of a variable font. A screen of another sharpness than the main one gets the main
     one's scale until a window moves to it.
@@ -483,6 +494,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, cost measured again with the desktop shell (the table and the lines under
+  it). A sample of the Mac's main thread while a song plays shows no place to gain in the
+  shell: it sleeps in all but a few of every thousand samples, spread over the timer, the
+  layer and the run loop. On Windows the system's media controls cost 0.2% of a core for
+  the first seconds and 8 MB even with nothing to play: they are made with the first song
+  now, as the Linux side goes on the bus with it.
 - 2026-11-30, the Skin Browser and Bookmarks, both on the dialog. Wearing a skin makes
   every window anew, the dialog's too: the shell gives a window that asks for typing the
   keys when it shows, so the arrows go on through the skins. A key pressed in the moment
