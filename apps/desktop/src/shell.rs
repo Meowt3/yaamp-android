@@ -14,43 +14,30 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{command, menu_items, App, Area, Cursor, MediaKey, Menu, Request};
+use alpaca_app::{command, menu_items, App, Area, MediaKey, Menu, Request};
 use alpaca_player::Status;
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalPosition;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
+use winit::event::{ElementState, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{Theme, Window, WindowAttributes, WindowId, WindowLevel};
+use winit::window::{Theme, WindowId};
 
 use crate::keys;
-use crate::present::{self, Part, Surface};
+use crate::present::{self, Part};
 
 mod checks;
 mod cursors;
+mod mouse;
+mod shown;
+mod vis;
 
 use checks::Check;
+use shown::{level, make_window, owned_by, Shown};
 
 /// The soonest the app is stepped again: a frame of a fast screen.
 const SOONEST: Duration = Duration::from_millis(8);
 /// How often a song that plays with no window in sight is asked whether it is over.
 const UNSEEN_POLL: Duration = Duration::from_millis(500);
-
-/// One of the skin's windows as it shows.
-struct Shown {
-    window: Rc<Window>,
-    surface: Surface,
-    /// Where it is on the desktop, as last placed.
-    frame: Area,
-    /// The skin's count of its drawings, as last shown; 0 for never.
-    generation: u64,
-    /// Set once it has shown pixels and is in sight.
-    visible: bool,
-    /// How much of it shows over what is behind, in percent, as the app last said.
-    opacity: i32,
-    /// Whether it only shows, as a tooltip does: it takes no mouse and no keys.
-    passive: bool,
-}
 
 /// What wakes the shell from outside its windows' events.
 #[derive(Debug, Clone, Copy)]
@@ -109,6 +96,10 @@ pub(crate) struct Shell {
     bench: checks::Bench,
     /// The cursors shown over the skin.
     cursors: cursors::Cursors,
+    /// Milkdrop, where it shows.
+    vis: vis::Vis,
+    /// When the app next has something to do by itself, as last worked out.
+    app_due: Option<Instant>,
 }
 
 impl Shell {
@@ -139,6 +130,8 @@ impl Shell {
             checks: Vec::new(),
             bench: checks::Bench::default(),
             cursors: cursors::Cursors::default(),
+            vis: vis::Vis::default(),
+            app_due: None,
         }
     }
 
@@ -207,6 +200,7 @@ impl Shell {
             self.update_all();
         }
         self.stale = false;
+        self.settle_vis();
         self.tell_now_playing();
         self.schedule(event_loop);
     }
@@ -246,6 +240,7 @@ impl Shell {
         for request in app.take_requests() {
             match request {
                 Request::Skin => {
+                    self.vis.skin_changed();
                     self.cursors.forget();
                     self.shown.clear();
                     self.ids.clear();
@@ -329,7 +324,10 @@ impl Shell {
                         }),
                     );
                 }
-                other => eprintln!("alpaca: not done on this system yet: {}", other.line()),
+                Request::Vis(open) => self.show_milkdrop(event_loop, open),
+                // where the skin shows it is looked at when its windows are placed
+                Request::VisArea => self.stale = true,
+                Request::Preset { file, title, blend } => self.vis.load(file, title, blend),
             }
         }
     }
@@ -450,6 +448,7 @@ impl Shell {
             present::order(&handles);
             self.order = ids;
         }
+        self.follow_vis(event_loop);
     }
 
     /// Moves the windows to their frames, the main window first. Where the system moves a
@@ -504,15 +503,26 @@ impl Shell {
             return;
         };
         let now = Instant::now();
-        let mut wake = if in_sight {
+        let wake = if in_sight {
             let due = app.guarded(-1, App::next_due_ms);
             (due >= 0).then(|| now + Duration::from_millis(due as u64).max(SOONEST))
         } else {
             let playing = app.player.borrow().status() == Status::Playing;
             playing.then(|| now + UNSEEN_POLL)
         };
+        self.app_due = wake;
+        self.sleep(event_loop);
+    }
+
+    /// Sleeps until the soonest of what is due: the app's next step, a check, a moving
+    /// cursor's next picture, Milkdrop's next frame.
+    fn sleep(&self, event_loop: &ActiveEventLoop) {
+        let mut wake = self.app_due;
         let check = self.checks.iter().map(|(at, _)| *at).min();
-        for other in [check, self.cursors.due()].into_iter().flatten() {
+        for other in [check, self.cursors.due(), self.vis.due()]
+            .into_iter()
+            .flatten()
+        {
             wake = Some(wake.map_or(other, |at| at.min(other)));
         }
         event_loop.set_control_flow(match wake {
@@ -532,123 +542,6 @@ impl Shell {
     fn in_sight(&self) -> bool {
         self.main()
             .is_none_or(|main| main.window.is_minimized() != Some(true))
-    }
-
-    /// The mouse's place on the desktop for an event at `at` in `window`. It is where the
-    /// system has the mouse, which stays right while a window moves under it. Input that
-    /// another program sends the window (a check, a remote hand) comes while the system's
-    /// mouse is somewhere else: then the place is the event's own, and stays so until the
-    /// button that went down with it is up.
-    fn mouse_at(&mut self, window: WindowId, at: PhysicalPosition<f64>) -> (i32, i32) {
-        let pressed = self.pressed;
-        let held_at = self.sent_corner;
-        let in_window = self
-            .ids
-            .get(&window)
-            .and_then(|id| self.shown.get(id))
-            .map(|shown| {
-                let density = present::density(shown.window.scale_factor());
-                let frame = shown.frame;
-                // sent input counts from the window, which may move under a press: its
-                // corner stays where it was when the button went down
-                let corner = held_at.filter(|_| pressed).unwrap_or((frame.x, frame.y));
-                let point = (
-                    corner.0 + (at.x / density) as i32,
-                    corner.1 + (at.y / density) as i32,
-                );
-                (frame, corner, point)
-            });
-        let system = present::cursor();
-        if !self.pressed {
-            self.sent = match (system, in_window) {
-                (Some(mouse), Some((frame, _, _))) => !present::holds(frame, mouse),
-                _ => false,
-            };
-            self.sent_corner = in_window.map(|(_, corner, _)| corner);
-        }
-        let point = match (self.sent, system, in_window) {
-            (false, Some(mouse), _) => Some(mouse),
-            (_, _, Some((_, _, point))) => Some(point),
-            _ => None,
-        };
-        if let Some(point) = point {
-            self.mouse = point;
-        }
-        self.mouse
-    }
-
-    /// The mouse's place as the app takes it, in layout pixels. The app is told the point
-    /// as well, for its own windows.
-    fn layout_mouse(&mut self) -> (i32, i32) {
-        let mouse = if self.sent {
-            self.mouse
-        } else {
-            present::cursor().unwrap_or(self.mouse)
-        };
-        self.app.as_mut().map_or((0, 0), |app| {
-            app.set_pointer_point(mouse.0, mouse.1);
-            app.layout_point(mouse.0, mouse.1)
-        })
-    }
-
-    /// Shows the cursor the app names for the mouse's place.
-    fn show_cursor(&mut self, event_loop: &ActiveEventLoop, window: WindowId) {
-        let (x, y) = self.layout_mouse();
-        let shown = self.ids.get(&window).and_then(|id| self.shown.get(id));
-        let (Some(app), Some(shown)) = (self.app.as_mut(), shown) else {
-            return;
-        };
-        let cursor = app.guarded(Cursor::Arrow, |app| app.cursor_at(x, y));
-        self.cursors.show(event_loop, app, &shown.window, cursor);
-    }
-
-    fn mouse_button(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        window: WindowId,
-        state: ElementState,
-        button: MouseButton,
-    ) {
-        let (x, y) = self.layout_mouse();
-        let (add, range) = (self.held.control_key(), self.held.shift_key());
-        let Some(app) = self.app.as_mut() else {
-            return;
-        };
-        match (button, state) {
-            (MouseButton::Left, ElementState::Pressed) => {
-                self.touch += 1;
-                self.pressed = true;
-                let touch = self.touch;
-                let (within, reach) = present::double_click();
-                let double = self.last_press.is_some_and(|(when, (px, py))| {
-                    when.elapsed() <= within && (px - x).abs() <= reach && (py - y).abs() <= reach
-                });
-                self.last_press = if double {
-                    None
-                } else {
-                    Some((Instant::now(), (x, y)))
-                };
-                app.guarded((), |app| {
-                    app.set_modifiers(add, range);
-                    app.pointer_down(x, y, touch);
-                    if double {
-                        app.double_click(x, y, touch);
-                    }
-                });
-            }
-            (MouseButton::Left, ElementState::Released) if self.pressed => {
-                self.pressed = false;
-                app.guarded((), |app| app.pointer_up(x, y));
-            }
-            (MouseButton::Right, ElementState::Pressed) => {
-                self.touch += 1;
-                let touch = self.touch;
-                app.guarded((), |app| app.right_click(x, y, touch));
-            }
-            _ => return,
-        }
-        self.pump(event_loop, false);
-        self.show_cursor(event_loop, window);
     }
 }
 
@@ -682,7 +575,12 @@ impl ApplicationHandler<Wake> for Shell {
             if self.run_checks(event_loop) {
                 return;
             }
-            if self.in_sight() {
+            let now = Instant::now();
+            let asked = self.step_vis(now);
+            if !asked && self.app_due.is_none_or(|at| at > now) {
+                // a frame of Milkdrop or of a cursor: the app has nothing to do yet
+                self.sleep(event_loop);
+            } else if asked || self.in_sight() {
                 self.pump(event_loop, false);
             } else if let Some(app) = self.app.as_mut() {
                 app.player.borrow_mut().poll();
@@ -696,6 +594,16 @@ impl ApplicationHandler<Wake> for Shell {
         if self.in_menu.get() {
             return;
         }
+        let window = if self.vis.is(window) {
+            // over the skin, what its window gets is the skin's window's
+            let Some(host) = self.skin_window_for(&event) else {
+                self.vis_event(event_loop, event);
+                return;
+            };
+            host
+        } else {
+            window
+        };
         let Some(&id) = self.ids.get(&window) else {
             return;
         };
@@ -801,7 +709,7 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // the app is told when the focus left all of its windows, or came back to one
-        let active = self.focused.is_some();
+        let active = self.focused.is_some() || self.vis.focused;
         if active != self.active && !self.in_menu.get() {
             self.active = active;
             if let Some(app) = self.app.as_mut() {
@@ -816,68 +724,7 @@ impl ApplicationHandler<Wake> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.vis.end();
         self.shown.clear();
-    }
-}
-
-/// A window for one of the skin's at `frame`: no frame of the system's, out of sight until it
-/// has its pixels. The others are owned by the main window, as Winamp's are: they have no
-/// button on the taskbar, and are minimized and come back with it.
-fn make_window(
-    event_loop: &ActiveEventLoop,
-    frame: Area,
-    on_top: bool,
-    owner: Option<present::Handle>,
-    passive: bool,
-) -> Option<Shown> {
-    let attributes = WindowAttributes::default()
-        .with_title("Alpaca")
-        .with_decorations(false)
-        .with_resizable(false)
-        .with_visible(false)
-        .with_active(!passive)
-        .with_window_level(level(on_top || passive))
-        .with_position(present::position(frame.x, frame.y))
-        .with_inner_size(present::size(frame.w, frame.h));
-    let attributes = owned_by(attributes, owner);
-    let window = match event_loop.create_window(attributes) {
-        Ok(window) => Rc::new(window),
-        Err(error) => {
-            eprintln!("alpaca: a window did not open: {error}");
-            return None;
-        }
-    };
-    let surface = Surface::new(&window);
-    Some(Shown {
-        window,
-        surface,
-        frame,
-        generation: 0,
-        visible: false,
-        opacity: 100,
-        passive,
-    })
-}
-
-#[cfg(windows)]
-fn owned_by(attributes: WindowAttributes, owner: Option<present::Handle>) -> WindowAttributes {
-    use winit::platform::windows::WindowAttributesExtWindows;
-    match owner {
-        Some(owner) => attributes.with_owner_window(owner),
-        None => attributes,
-    }
-}
-
-// not grouped elsewhere yet
-#[cfg(not(windows))]
-fn owned_by(attributes: WindowAttributes, _owner: Option<present::Handle>) -> WindowAttributes {
-    attributes
-}
-
-fn level(on_top: bool) -> WindowLevel {
-    if on_top {
-        WindowLevel::AlwaysOnTop
-    } else {
-        WindowLevel::Normal
     }
 }

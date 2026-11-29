@@ -203,6 +203,24 @@ pub(crate) fn show_passive(window: &Window) {
     window.set_visible(true);
 }
 
+/// What a window OpenGL draws in needs before its first frame: nothing here.
+pub(crate) fn plain_pixels(_window: &Window) {}
+
+/// The size OpenGL draws at in `window`, in pixels.
+pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
+    let size = window.inner_size();
+    (size.width, size.height)
+}
+
+/// Shows `opacity` percent of a window OpenGL draws in over what is behind it: not done here.
+pub(crate) fn fade(_window: &Window, _opacity: i32) {}
+
+/// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
+/// goes to the skin's window under it.
+pub(crate) fn show_over(window: &Window) {
+    show_passive(window);
+}
+
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {
     window.focus_window();
