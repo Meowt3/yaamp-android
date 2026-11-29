@@ -104,6 +104,32 @@ pub mod command {
     pub const VIS_SCOPE: i32 = 61;
     /// The classic visualizer off.
     pub const VIS_OFF: i32 = 62;
+    /// Back five seconds in the song.
+    pub const BACK_5: i32 = 70;
+    /// On five seconds in the song.
+    pub const FORWARD_5: i32 = 71;
+    /// The first song of the list.
+    pub const START_OF_LIST: i32 = 72;
+    /// The last song of the list.
+    pub const END_OF_LIST: i32 = 73;
+    /// Ten songs back in the list.
+    pub const TRACKS_BACK: i32 = 74;
+    /// Ten songs on in the list.
+    pub const TRACKS_FORWARD: i32 = 75;
+    /// Stop when the song that plays is over, or not after all.
+    pub const STOP_AFTER_CURRENT: i32 = 76;
+    /// Stop, the sound fading out first.
+    pub const STOP_FADE: i32 = 77;
+    /// Show the playlist's window, or close it.
+    pub const PLAYLIST_EDITOR: i32 = 78;
+    /// Show the equalizer's window, or close it.
+    pub const EQUALIZER: i32 = 79;
+    /// Show the time left where the time played shows, and the other way round.
+    pub const TIME_TOGGLE: i32 = 80;
+    /// Play everything the first music source has, and one more for each source after it.
+    pub const SOURCE: i32 = 400;
+    /// How many sources have a number.
+    pub const SOURCES: usize = 50;
     /// Opacity 100 %, and one more for every 10 % less, down to 40 %.
     pub const OPACITY: i32 = 100;
     /// The first skin the menu offers, and one more for each after it: those that come with
@@ -194,10 +220,12 @@ pub enum Ask {
     Url,
     /// Where to write the playlist as a web page.
     SaveHtml,
+    /// An effect plug-in, to add to the rack.
+    Plugin,
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 9] = [
+    const ALL: [(Ask, &'static str); 10] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -207,6 +235,7 @@ impl Ask {
         (Ask::Presets, "presets"),
         (Ask::Url, "url"),
         (Ask::SaveHtml, "save_html"),
+        (Ask::Plugin, "plugin"),
     ];
 
     /// The word the C interface names it by.
@@ -223,6 +252,91 @@ impl Ask {
             .iter()
             .find(|(_, n)| *n == name)
             .map(|(ask, _)| *ask)
+    }
+}
+
+/// How the listener picks what an [`Ask`] asks for: what the system's panel for it lets them
+/// choose, so every shell asks the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picker {
+    /// Files or folders that are there.
+    Open {
+        /// Whether files can be picked.
+        files: bool,
+        /// Whether folders can be picked.
+        folders: bool,
+        /// Whether more than one can be picked.
+        many: bool,
+        /// The file name endings that can be picked, lowercase, without the dot; none for
+        /// any file.
+        endings: &'static [&'static str],
+        /// What the panel is for, in a few words.
+        title: &'static str,
+    },
+    /// A file to write.
+    Save {
+        /// The file name ending it gets.
+        ending: &'static str,
+        /// The name the panel starts with.
+        name: &'static str,
+        /// What the panel is for.
+        title: &'static str,
+    },
+    /// A line of text to type.
+    Text {
+        /// What is asked.
+        title: &'static str,
+        /// What to type, in a sentence.
+        hint: &'static str,
+        /// What the empty field shows.
+        placeholder: &'static str,
+        /// What the button that takes the text says.
+        done: &'static str,
+    },
+}
+
+impl Ask {
+    /// How the listener picks it.
+    pub fn picker(self) -> Picker {
+        use crate::player::{AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
+        let open = |files, folders, many, endings, title| Picker::Open {
+            files,
+            folders,
+            many,
+            endings,
+            title,
+        };
+        match self {
+            Ask::OpenSongs => open(true, true, true, &AUDIO_TYPES, "Open Files"),
+            Ask::AddSongs => open(true, true, true, &AUDIO_TYPES, "Add Files"),
+            Ask::AddFolders => open(false, true, true, &[], "Add Folder"),
+            Ask::LoadList => open(true, false, false, &LIST_TYPES, "Load Playlist"),
+            Ask::Skin => open(true, false, false, &SKIN_TYPES, "Open Skin"),
+            Ask::Plugin => open(true, false, false, &["lua"], "Add Plug-in"),
+            Ask::Presets => open(
+                false,
+                true,
+                false,
+                &[],
+                "A folder of Milkdrop presets (.milk files)",
+            ),
+            Ask::SaveList => Picker::Save {
+                ending: "m3u8",
+                name: "Playlist.m3u8",
+                title: "Save Playlist",
+            },
+            Ask::SaveHtml => Picker::Save {
+                ending: "html",
+                name: "Playlist.html",
+                title: "Save Playlist as a Web Page",
+            },
+            Ask::Url => Picker::Text {
+                title: "Add a radio stream",
+                hint: "The address of the stream, starting with http:// or https://",
+                placeholder: "https://",
+                done: "Add",
+            },
+        }
     }
 }
 

@@ -133,7 +133,15 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   Add Plug-in….
   - [ ] The `ui` block is read but not laid out: controls show in the order declared.
     `enabledBy` is not checked against the graph.
-  - [ ] Alpaca's built-in Karaoke, Modulation and Reverb are Kotlin graphs, not ported.
+  - [x] The Android app's built-in Karaoke, Pitch Modulation and Reverb come with the app
+    as plug-ins (`core/resources/plugins`): `karaoke.lua`, `reverb.lua`, and the modulation
+    as three, `chorus.lua`, `flanger.lua` and `phaser.lua`, since a plug-in has no control
+    that changes which nodes exist, as Android's Mode does. The arithmetic is the Kotlin
+    graphs'; a feedback pair is a frame long in a plug-in, so the reverb's lines are read a
+    frame earlier. Tested by what they do to a signal (the tail falls about 60 dB in the
+    decay time, level 0 is the dry sound), not against Android's samples. Cost on the M1:
+    Reverb 3.9% of a core, with its feedback a frame at a time, Phaser 1.3%, Chorus and
+    Flanger 0.5%, Karaoke 0.1%.
   - [x] The block runner: a buffer runs through the effects a block of frames per
     instruction, with the same samples as a frame at a time.
 - [ ] 6. Milkdrop and AVS
@@ -174,6 +182,16 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     evaluator in C. A port, not started.
 - [ ] 7. The App Store
 - [ ] 8. Music sources
+  - [x] A first slice in the core (`core/src/sources.rs`), the same on every system: a
+    source is a program in a folder of the listener's `Sources` folder that lists its tracks
+    and writes a track's sound as plain samples; the player plays it through the same chain
+    as a file, gapless, with seeking; its tracks stay in the playlist between runs. The main
+    menu's Play names each source and plays all it has. Played on the Mac with the example
+    `core/examples/sources/tones`. Not run on Windows.
+  - [ ] Open: the contract's final shape (a program per question now), the App Store's
+    sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
+    check, and a Media Library window to browse a source in: today all of a source is played
+    or none.
 
 ### The repository
 
@@ -253,7 +271,76 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   as one, and the app has Alpaca's icon.
 - [x] The Mac's shell tells the app where its screens are, and again when one comes, goes or
   changes (`alpaca_app_set_screens`).
-- [ ] A shell for Windows: not started. PORTING.md has what is known.
+- [ ] A shell for Windows and Linux (`apps/desktop`, Rust, on `alpaca_core::app::App` as a
+  crate). First step done (2026-11-28): run in the Windows 11 ARM VM, built on the Mac by
+  `tools/build-windows.sh` for `aarch64-pc-windows-gnullvm`. walkit-classic and
+  walkit-modern show as layered windows with their shapes; drags, docking and undocking by
+  the engine; clicks, Winamp's keys, the skin's menu button as a Windows popup menu, double
+  size both ways, minimize and back from the taskbar, another skin from the menu; a song plays through WASAPI (the portable device, first run on another
+  system than the Mac; at volume 0, the analyzer moving from the device's blocks). Playing 4.4% of a core in the VM, idle 0.0%, 27 MB.
+  - [ ] Not yet: file pickers, the Preferences and Effects windows, Milkdrop, tooltips, a
+    skin's own cursors, drag and drop, media keys (SMTC), keyboard shortcuts of the menu
+    (Control and a letter), `--dump` and `--bench`, choosing the size from the screen's DPI.
+  - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
+    minimized and brought back together, and always above the main window, whatever order
+    the engine has.
+  - [x] The same shell runs on the Mac (2026-11-28), the first step towards one shell for
+    all three systems: `present/mac.rs` puts the pixels in an `IOSurface` on a layer, as the
+    Swift shell does, with the menu bar and the popups as the system's menus, the windows one
+    group around the main one, Hide and About. Seen on the Mac: walkit-classic at single and
+    double size, the menu bar's commands, a click, a key, the docked group dragged as one and
+    the playlist dragged off it. Measured back to back with the Swift app, noise playing,
+    the Mac under other load: 5.6 and 5.7% of a core against 5.5 and 5.9%, 23 MB each; idle
+    0.0% with no wakeups. The start was not timed.
+  - [x] The Preferences are drawn by the core (`core/src/panel.rs`), the owner's choice over
+    each system's own controls: one window for every system, a choice opening the system's
+    popup menu. Shown by the desktop shell as one more window; pressed and looked at on the
+    Mac and in the Windows VM. `--dump` and `--click` work in the desktop shell
+    (`App::dump`).
+  - [x] The panels look like a present-day app's, the owner's choice over the skin's colors
+    and pixels: the pages listed at the left, the rows in groups at the right, switches,
+    sliders with knobs, round corners, smooth text in the system's font (San Francisco,
+    Segoe UI, else the app's own), dark or light as the system is. They are drawn at the
+    screen's own pixels by `core/src/paint.rs` and keep their size when the skin is shown
+    double. On the Mac they have the system's shadow.
+  - [ ] Panels still lack: keys (Tab, the arrows, Space), a field to type in, a list that
+    scrolls, the wheel, and what a screen reader needs. Bold text on the Mac is the regular
+    letters thickened, since walkit's `Font` reads the first face of a file and no weight
+    of a variable font. A screen of another sharpness than the main one gets the main
+    one's scale until a window moves to it.
+  - [x] The Effects window is drawn by the core too: the rack as pages named down the side,
+    a mark on those that are on; each effect's switch, presets, controls (set as they are
+    dragged), who made it, Add Plug-in… and Remove. Files, folders and skins are picked with
+    the system's own panels on the Mac and on Windows (`Ask::picker` says how).
+  - [x] The menus are Winamp's (5.666 in the VM, and the Android app's): a right click
+    anywhere with no menu of its own shows the main menu, item for item where the app has
+    the thing (Play, View file info, the windows, Options, Playback, Visualization, Skins,
+    Exit), the playlist's menus in Winamp's words, and the keys the menus show do what
+    their items do (L, Ctrl+L, Shift+L, Alt+3, Alt+E, Alt+G, Ctrl+P, Ctrl+T, Ctrl+A, Ctrl+D,
+    R, S, Shift+V, Ctrl+V, Ctrl+Z, Ctrl+B, the playlist's Ctrl+A, Ctrl+I, Ctrl+R and the
+    rest). New with it: Stop w/ fadeout, Stop after current, the list's start and end, ten
+    tracks back and on, the playlist's and the equalizer's windows closed and shown.
+  - [ ] Not in the menus yet, as Winamp has them: Bookmarks, Jump to time, Jump to file,
+    the Media Library and Video windows, EasyMove, the Skin Browser. Wanted from walkit: a
+    right click that does not press first (a press moves a slider; the volume and the
+    balance are put back, the seek bar is not).
+  - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
+    by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
+    sits in a window the engine frames, docks and sizes. Today only `ml`, `avs` and `video`
+    exist, with fixed titles, and only a classic skin says where the client area is. The
+    Preferences and the Effects no longer wait for it: they are windows with a look that is
+    not the skin's.
+  - [ ] What the Swift shell has and this one lacks on the Mac, before `apps/mac/Sources` can
+    go: file pickers, the Preferences, Effects and Milkdrop windows, file info, tooltips, a
+    skin's own cursors, Now Playing and media keys, files from Finder and dropped on a
+    window, Command-` through the windows, hover while another app has the keys, saving when
+    the app goes to the background, `--dump`, `--bench` and `--click`, and the app's bundle
+    with its icon (it runs from a bundle made by hand for now).
+  - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
+    windows through softbuffer, no popup menus, no order of windows, not grouped.
+  - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL
+    driver (`vm3dgl64.dll`); projectM wants a 3.3 context through WGL and a C++ build of
+    projectM for ARM64 (zig or llvm-mingw). Not tried.
 - [ ] The portable device's sample rate converter draws straight lines between samples; a
   better one can take its place behind the same two calls.
 
@@ -323,6 +410,37 @@ where the system has no Arial or Tahoma (`core/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, the panels' look: the owner found the first Preferences and Effects windows
+  looked like a debug overlay, and chose the look of a present-day app over the skin's. The
+  cause was not the way of drawing them but what was drawn: the skin's pixel size doubled on
+  a sharp screen, a pixel font, boxes of one line. `core/src/paint.rs` now draws smooth
+  shapes and text at the screen's pixels, and `panel.rs` lays the rows out in units. A shell
+  says how sharp the screen is in two numbers, since winit counts the Mac's desktop in
+  points and the others' in pixels: pixels to a unit and pixels to a point. The mouse on a
+  panel is finer than a layout pixel of a skin shown double, so the shell names its point
+  with each pointer call. A list of shapes always has the same length for a page, whatever
+  the mouse is on, so that only what changed is drawn again.
+- 2026-11-28, the desktop shell on the Mac: the owner wants one shell for every system, with
+  Winamp in the VM (through walkit) and the Android app as the references, not the Swift
+  shell. `present/mac.rs` is the Mac's part. winit counts the desktop in points there and in
+  pixels on Windows, so each system's part says which (`present::position`, `size`). The
+  menu bar's picks come back through the event loop's proxy. A window that the engine does
+  not move with the main one is let go of the group before the move and taken back after
+  it, as in Swift. A run of this shell on a Mac reads and writes the Mac app's own settings
+  folder: give a run for checking its own `HOME`.
+- 2026-11-28, the desktop shell's first step: `apps/desktop`, winit for the windows and the
+  events, layered windows (`UpdateLayeredWindow`) for the pixels on Windows, softbuffer
+  elsewhere. The core took what a Rust shell would otherwise write again: `App::frames` and
+  `App::layout_point` (places in points), `menu_items` (menus as trees), `App::guarded` (a
+  panic breaks the skin, not the app; the C interface goes through it too). Two traps on
+  Windows: winit writes a window's extended style anew whenever one of its flags changes,
+  which drops `WS_EX_LAYERED`, so the shell sets it again before each update; and a layered
+  window grown by `UpdateLayeredWindow` alone kept showing only the size it was made at, so
+  the shell sizes it with `SetWindowPos` first. zig's MinGW for ARM64 has no `sincos`,
+  which Rust's standard library calls; `tools/build-windows.sh` brings it. Seen in the VM
+  over VNC, beside Winamp 5.666. A right click on the main window opens no menu, and one on
+  the volume slider moves it: the press goes to the engine first (`App::right_click`), the
+  same on the Mac.
 - 2026-11-28, the skin's own visualizers rest while Milkdrop shows: Winamp 5.666 in the VM
   (base skin, MilkDrop 2.25c, noise playing) leaves the main window's analyzer flat while
   MilkDrop runs and brings it back when it closes. The skin now gets silence from

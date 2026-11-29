@@ -506,6 +506,30 @@ impl Skin {
         (inside.width > 0 && inside.height > 0).then_some((window.id, inside))
     }
 
+    /// How many things the skin's buttons asked of the app that it has not taken yet.
+    pub fn asked(&self) -> usize {
+        self.desk.actions.borrow().len()
+    }
+
+    /// Whether the skin shows the window of `container` now: `pledit`, `equalizer` and the
+    /// like. `None` when the skin has no such container.
+    pub fn window_shown(&mut self, container: &str) -> Option<bool> {
+        let window = self.runtime.window_of(container)?;
+        Some(self.runtime.window_ids().contains(&window))
+    }
+
+    /// Opens the window of `container`, or closes it when it shows. False when the skin has
+    /// no such container.
+    pub fn toggle_window(&mut self, container: &str) -> bool {
+        let done = match self.window_shown(container) {
+            Some(true) => self.runtime.close_window(container),
+            Some(false) => self.runtime.open_window(container),
+            None => false,
+        };
+        self.redraw.set(true);
+        done
+    }
+
     /// Opens a classic skin's visualizer window, or closes it. False when the skin has none,
     /// as a modern skin has not.
     pub fn show_vis_window(&mut self, open: bool) -> bool {
@@ -625,6 +649,19 @@ impl SkinFiles for WithFonts {
         names.extend(self.fonts.names());
         names
     }
+}
+
+/// The fonts every skin has, as a skin's files with nothing else in them: for what the app
+/// draws itself.
+pub(crate) fn font_files(fonts: &Rc<Fonts>) -> Box<dyn SkinFiles> {
+    Box::new(WithFonts {
+        skin: Box::new(MemoryFiles::new()),
+        fonts: fonts.clone(),
+        siblings: Rc::new(Siblings {
+            folder: None,
+            opened: RefCell::new(Vec::new()),
+        }),
+    })
 }
 
 /// The files of the folder `dir`, by their names: a set of files to lay under a skin.

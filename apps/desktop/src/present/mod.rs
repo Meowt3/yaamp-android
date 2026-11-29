@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What differs from system to system: showing a window's pixels, the screens, the cursor's
+//! place, menus and messages, and whether winit counts the desktop in points or in pixels.
+//! Each system's module has the same names.
+//!
+//! The core draws one pixel for each layout pixel, `0xAARRGGBB` with the color multiplied by
+//! the alpha. A window shows them `zoom` times as large, with nearest pixels: the Mac's
+//! window server scales a layer, the others copy each pixel as a square ([`scale`]).
+
+#[cfg(windows)]
+// the one module that calls the system's C functions
+#[allow(unsafe_code)]
+mod windows;
+#[cfg(windows)]
+pub use self::windows::*;
+
+#[cfg(target_os = "macos")]
+// AppKit and the surfaces are the system's C and Objective-C
+#[allow(unsafe_code)]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use self::mac::*;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+mod other;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub use self::other::*;
+
+/// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
+/// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn key_label(key: &str) -> String {
+    let parts: Vec<String> = key
+        .split('+')
+        .map(|part| match part {
+            "ctrl" => "Ctrl".to_string(),
+            "alt" => "Alt".into(),
+            "shift" => "Shift".into(),
+            "return" => "Enter".into(),
+            digit if digit.len() == 4 && digit.starts_with("num") => {
+                format!("Num. {}", &digit[3..])
+            }
+            // a word with its first letter large, a letter large
+            other => {
+                let mut letters = other.chars();
+                letters.next().map_or(String::new(), |first| {
+                    first.to_uppercase().chain(letters).collect()
+                })
+            }
+        })
+        .collect();
+    parts.join("+")
+}
+
+/// Tells the listener something went wrong.
+pub fn message(text: &str) {
+    info(text, "");
+}
+
+/// Opens `file` with whatever the system opens it with.
+pub fn open(file: &std::path::Path) {
+    run(OPEN, file);
+}
+
+/// Shows `file` in its folder.
+pub fn reveal(file: &std::path::Path) {
+    run(REVEAL, file);
+}
+
+/// Starts the system's program `how` names, with `file` after what goes before it.
+fn run(how: (&str, &[&str]), file: &std::path::Path) {
+    let started = std::process::Command::new(how.0)
+        .args(how.1)
+        .arg(file)
+        .spawn();
+    if let Err(error) = started {
+        eprintln!("alpaca: {}: {error}", how.0);
+    }
+}
+
+/// A part of a window's pixels: left, top, width, height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Part {
+    /// The smallest part that holds this one and `other`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn union(self, other: Part) -> Part {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.w).max(other.x + other.w);
+        let bottom = (self.y + self.h).max(other.y + other.h);
+        Part {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+    }
+
+    /// The part of this one inside a picture of `w` by `h`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn within(self, w: i32, h: i32) -> Part {
+        let (x, y) = (self.x.clamp(0, w), self.y.clamp(0, h));
+        let right = (self.x + self.w).clamp(x, w);
+        let bottom = (self.y + self.h).clamp(y, h);
+        Part {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+    }
+}
+
+/// Copies the part `part` of `src`, `w` pixels a row, into `dst`, which is `zoom` times as
+/// wide and as high, each pixel a square of `zoom` by `zoom`.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part) {
+    let (w, z) = (w as usize, zoom.max(1) as usize);
+    let stride = w * z;
+    let (x0, x1) = (part.x.max(0) as usize, (part.x + part.w).max(0) as usize);
+    let (y0, y1) = (part.y.max(0) as usize, (part.y + part.h).max(0) as usize);
+    let x1 = x1.min(w);
+    for y in y0..y1 {
+        let Some(row) = src.get(y * w + x0..y * w + x1) else {
+            break;
+        };
+        let first = y * z * stride;
+        let Some(line) = dst.get_mut(first + x0 * z..first + x1 * z) else {
+            break;
+        };
+        if z == 1 {
+            line.copy_from_slice(row);
+        } else {
+            for (pixel, out) in row.iter().zip(line.chunks_exact_mut(z)) {
+                out.fill(*pixel);
+            }
+        }
+        // the other rows of the square are the same
+        for copy in 1..z {
+            let to = first + copy * stride;
+            if to + x1 * z > dst.len() {
+                break;
+            }
+            dst.copy_within(first + x0 * z..first + x1 * z, to + x0 * z);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{scale, Part};
+
+    #[test]
+    fn pixels_become_squares_only_where_they_changed() {
+        let src = [1, 2, 3, 4, 5, 6];
+        let mut dst = vec![0; 6 * 4];
+        scale(
+            &src,
+            3,
+            &mut dst,
+            2,
+            Part {
+                x: 0,
+                y: 0,
+                w: 3,
+                h: 2,
+            },
+        );
+        assert_eq!(
+            dst,
+            [
+                1, 1, 2, 2, 3, 3, //
+                1, 1, 2, 2, 3, 3, //
+                4, 4, 5, 5, 6, 6, //
+                4, 4, 5, 5, 6, 6,
+            ]
+        );
+        let mut part = vec![0; 6 * 4];
+        scale(
+            &src,
+            3,
+            &mut part,
+            2,
+            Part {
+                x: 1,
+                y: 1,
+                w: 1,
+                h: 1,
+            },
+        );
+        assert_eq!(part.iter().filter(|p| **p == 5).count(), 4);
+        assert_eq!(part.iter().filter(|p| **p != 0).count(), 4);
+        // a part past the edges is cut to the window
+        let mut one = vec![0; 6];
+        scale(
+            &src,
+            3,
+            &mut one,
+            1,
+            Part {
+                x: 2,
+                y: 1,
+                w: 9,
+                h: 9,
+            },
+        );
+        assert_eq!(one, [0, 0, 0, 0, 0, 6]);
+    }
+
+    #[test]
+    fn keys_read_as_a_menu_shows_them() {
+        use super::key_label;
+        assert_eq!(key_label("ctrl+shift+k"), "Ctrl+Shift+K");
+        assert_eq!(key_label("l"), "L");
+        assert_eq!(key_label("num1"), "Num. 1");
+        assert_eq!(key_label("alt+f4"), "Alt+F4");
+        assert_eq!(key_label("left"), "Left");
+        assert_eq!(key_label("return"), "Enter");
+        assert_eq!(key_label("ctrl+delete"), "Ctrl+Delete");
+    }
+
+    #[test]
+    fn parts_join_and_stay_inside_the_picture() {
+        let part = |x, y, w, h| Part { x, y, w, h };
+        assert_eq!(part(2, 3, 4, 1).union(part(0, 3, 1, 5)), part(0, 3, 6, 5));
+        assert_eq!(part(-2, 5, 10, 10).within(6, 8), part(0, 5, 6, 3));
+        assert_eq!(part(9, 9, 2, 2).within(6, 8), part(6, 8, 0, 0));
+    }
+}

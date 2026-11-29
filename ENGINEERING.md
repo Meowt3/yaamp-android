@@ -4,7 +4,8 @@ Alpaca for the desktop is Winamp's player on macOS, and later Windows and Linux:
 modern skins run by the walkit engine, each of a skin's windows a window of its own on the
 desktop, with a real player behind them. It is built in two parts. `core/` is a Rust crate
 that is the app, the same on every system. A shell is the part written for one system;
-`apps/mac/` is the Mac's, in Swift. `apps/android/` is the Android app, which has its own
+`apps/mac/` is the Mac's, in Swift; `apps/desktop/` is the one for Windows and Linux, in
+Rust, started, which also runs on the Mac and is to take the Swift shell's place. `apps/android/` is the Android app, which has its own
 build and notes and does not use the core yet; `apps/web/` is kept for a shell on the core
 built for WebAssembly.
 
@@ -22,7 +23,8 @@ tools/gate.sh                         # the push gate: format, lints, docs, test
 (cd core && cargo test --release)     # the tests alone
 (cd core && cargo fmt)                # format the Rust
 xcrun swift-format format -i -r apps/mac/Sources  # format the Swift
-tools/cross-check.sh                  # the core type-checked for Windows and Linux (needs zig)
+tools/cross-check.sh                  # the core and apps/desktop checked for Windows and Linux (needs zig)
+tools/build-windows.sh                # apps/desktop built for Windows on ARM (needs zig)
 (cd apps/mac && xcodegen generate)    # the Xcode project, after project.yml changes
 xcodebuild -project apps/mac/Alpaca.xcodeproj -scheme Alpaca -configuration Release \
   -derivedDataPath build build        # the Mac's app; it builds the core itself (core/build.sh)
@@ -62,8 +64,11 @@ submodule update --init --recursive third_party/projectm`, then `vis/build-proje
 - `cargo doc` with warnings as errors, which finds a doc link that leads nowhere
 - `cargo test --release`
 - a check that `core/include/alpaca_core.h` and `core/src/ffi` name the same functions
+- `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test --release` in
+  `apps/desktop`, as it builds on the machine running the gate
 - `swift-format lint --strict` on the Mac's shell
-- `tools/cross-check.sh`, where zig is installed
+- `tools/cross-check.sh`, where zig is installed: the core for Windows and Linux, and
+  `apps/desktop` with clippy for both, since its Windows part builds nowhere else
 
 It is one script so the hook, CI and this file cannot disagree about what it contains. CI
 (`.github/workflows/desktop-ci.yml`) runs only when started by hand: the gate on a Mac, the core's
@@ -83,8 +88,9 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
                         └──▶ settings, vis
 ```
 
-- **A shell depends on `app` and on nothing behind it.** A shell in Rust uses
-  `alpaca_core::app::App`; one in another language uses `ffi`, the same thing in C. A shell
+- **A shell depends on `app` and on nothing behind it.** A shell in Rust (`apps/desktop`)
+  uses `alpaca_core::app::App` and makes every call through `App::guarded`; one in another
+  language uses `ffi`, the same thing in C. A shell
   does not open a skin, read a setting or build a playlist itself: it asks the app.
 - **`app` decides, the shell does.** The app knows the command line, the menu, what each
   command does, what a skin's buttons ask for, what a start puts back and what a quit keeps.
@@ -110,27 +116,32 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
 
 | Path | What it is |
 | --- | --- |
-| `core/src/app/` | The app: `mod.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows (the skin's visualizer window, a modern skin's place for it, or the Milkdrop window), its presets and keys; `effects.rs` the Effects window as the app sees it. |
+| `core/src/app/` | The app: `mod.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows (the skin's visualizer window, a modern skin's place for it, or the Milkdrop window), its presets and keys; `effects.rs` the Effects window as the app sees it; `panels.rs` the windows the app draws itself and the mouse on them; `checks.rs` every window written as a picture. |
+| `core/src/panel.rs` | A window of controls the core draws itself: pages of rows, laid out, drawn and answered. It looks the same under every skin, light or dark as the system is, and is laid out in units that a screen's sharpness turns into pixels. |
+| `core/src/paint.rs` | What a panel is drawn with: boxes with round corners, rings, lines, shadows and text in the system's font, smooth, at the screen's own pixels; and which part of a window two lists of shapes differ in. |
 | `core/src/skin.rs` | The engine running one skin, its windows set out apart, each drawn into its own pixels. |
 | `core/src/host.rs` | What the engine asks of an app: pictures decoded, text measured, actions and switches. |
 | `core/src/fonts.rs` | Arial and Tahoma under every skin: the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. |
 | `core/src/render.rs` | A window's draw list into pixels: only what changed, with shapes as runs of rows. |
 | `core/src/player/` | The playlist and transport (`mod.rs`), decoding and radio (`decode.rs`), what the audio thread runs (`output.rs`), the audio device (`device/`). |
 | `core/src/dsp/` | Effects: Lua plug-ins (`lua.rs`) describe a graph, `graph.rs` runs it, `rack.rs` is the chain the audio passes through, `describe.rs` spells the rack out for an Effects window. |
+| `core/src/sources.rs` | Music from somewhere else than a file: what the player needs of a source, and a source that is a program of its own, asked in lines of text and read as plain samples. |
 | `core/src/settings.rs` | The one file kept between runs. |
 | `core/src/vis.rs` | The Visualizer's presets: which shows, how long, what its keys do. |
 | `core/src/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `core/include/alpaca_core.h` is written by hand, in step with it. |
 | `core/tests/` | The tests, a file to an area: `app`, `windows`, `screens`, `player`, `effects`, `settings`, `fonts`; `plugins/` holds the test plug-ins, with the ones made to be refused. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. Each shell bundles this folder and hands its path to the app; the tests read it in place. |
 | `apps/mac/Sources/` | The Mac's shell: `main.swift` answers the app's requests and draws its menus; `SkinController.swift` steps the app and places the windows; `SkinWindow.swift` shows pixels; `SkinCursors.swift` shows the cursor the app names; `Tooltip.swift` shows the tooltip the app gives; `WindowCycle.swift` is Command-` through the app's windows; `Preferences.swift`, `Effects.swift`, `Visualizer.swift` and `NowPlaying.swift` are the Mac's own windows and media keys; `Checks.swift` is `--dump` and `--bench`. |
+| `apps/desktop/src/` | The shell for Windows and Linux, in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
 | `vis/` | Builds libprojectM from `third_party/projectm` as a library beside the app; `fresh-buffers.h`, included ahead of projectM's sources, gives a vertex buffer new storage before projectM writes it again. |
 | `tools/` | The gate, the cross-check, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
 | `spikes/` | Experiments kept for their findings; outside the gate. |
 
 **The split rule.** A file that holds two concerns is split by concern, not by length: the
 `app` module is one `impl App` over several files. A second shell gets a folder beside
-`apps/mac/`. The core becomes a workspace only when a second crate needs it, such as a shell in
-Rust.
+`apps/mac/`. `apps/desktop` is a crate of its own that takes the core by path, with its own
+`Cargo.lock` and `target/`; the two become a workspace only when that costs less than it
+changes (`core/build.sh`, the Xcode project and the gate all build in `core/`).
 
 ### Threads
 
@@ -158,7 +169,11 @@ Rust.
   main window is on. A shell turns places into its system's own.
 - **A window of controls is described, not built, by the app.** The preferences are pages of
   rows of a few kinds (a switch, a choice, a slider, a button, text), and the effect rack is
-  JSON of the same sort; a shell draws the kinds and knows nothing of what a row means. A
+  JSON of the same sort. The core draws the rows itself (`panel.rs`, with `paint.rs`) for a
+  shell that shows the app's own windows (`App::set_draws_panels`, `App::windows`), which is
+  the way on from here. Such a window is not the skin's: it keeps its size when the skin is
+  shown larger, and has the screen's pixels (`App::set_panel_scale`), so its place is kept
+  in points; the Swift shell still draws the kinds itself and knows nothing of what a row means. A
   new preference is a row and a line in `set_preference`, with a test, and no shell changes.
 - **The shell learns of a change by a request**, not by asking: `skin` when another is worn,
   `look` when the size, the opacity or staying on top changed, `menu` when the bar did.

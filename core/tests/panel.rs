@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The windows of controls the core draws itself: what a press on a row asks for, and the
+//! Preferences as the app shows them to a shell that shows such windows. No test opens a
+//! window.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use alpaca_core::app::{command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW};
+use alpaca_core::panel::{Change, Kind, Outcome, Page, Palette, Panel, Row, Spot};
+use alpaca_core::player::Player;
+
+fn row(id: &str, label: &str, kind: Kind) -> Row {
+    Row {
+        id: id.into(),
+        label: label.into(),
+        kind,
+    }
+}
+
+/// A panel of two pages: a heading, a toggle, a choice, a slider and an action; then a text.
+fn panel() -> Panel {
+    let first = vec![
+        row("", "Sound", Kind::Heading),
+        row("loud", "Loud", Kind::Toggle(false)),
+        row(
+            "mode",
+            "Mode",
+            Kind::Choice {
+                value: "b".into(),
+                options: vec![("First".into(), "a".into()), ("Second".into(), "b".into())],
+            },
+        ),
+        row(
+            "level",
+            "Level",
+            Kind::Slider {
+                value: 40,
+                min: 40,
+                max: 100,
+                step: 10,
+                unit: "%".into(),
+                text: String::new(),
+            },
+        ),
+        row("go", "Go", Kind::Action),
+    ];
+    let second = vec![row("", "Where", Kind::Text("/a/folder".into()))];
+    let pages = vec![
+        Page {
+            title: "One".into(),
+            lit: false,
+            rows: first,
+        },
+        Page {
+            title: "Two".into(),
+            lit: true,
+            rows: second,
+        },
+    ];
+    Panel::new("Things", pages, Palette::default())
+}
+
+/// The middle of row `index` of `panel`, and the middle of its right half, where its control
+/// is.
+fn places_in(panel: &Panel, index: usize) -> ((i32, i32), (i32, i32)) {
+    let r = panel.row_rect(index);
+    let y = r.top + r.height / 2;
+    ((r.left + 5, y), (r.left + r.width * 3 / 4, y))
+}
+
+/// The same in the panel of [`panel`].
+fn places(index: usize) -> ((i32, i32), (i32, i32)) {
+    places_in(&panel(), index)
+}
+
+fn click(panel: &mut Panel, at: (i32, i32)) -> Outcome {
+    panel.press(at.0, at.1);
+    panel.release(at.0, at.1)
+}
+
+#[test]
+fn a_press_on_a_row_says_what_it_sets() {
+    let mut panel = panel();
+    let changed = |id: &str, value: &str| {
+        Outcome::Changed(Change {
+            id: id.into(),
+            value: value.into(),
+        })
+    };
+    // a heading answers nothing
+    assert_eq!(panel.spot(places(0).0 .0, places(0).0 .1), None);
+    assert_eq!(click(&mut panel, places(0).0), Outcome::Nothing);
+    // a toggle turns, wherever in its row it is pressed
+    assert_eq!(click(&mut panel, places(1).0), changed("loud", "1"));
+    assert_eq!(click(&mut panel, places(1).1), changed("loud", "1"));
+    // a choice asks for its options to be shown, by its control
+    assert_eq!(click(&mut panel, places(2).0), Outcome::Nothing);
+    assert_eq!(click(&mut panel, places(2).1), Outcome::Choose(2));
+    assert_eq!(panel.row(2).map(|row| row.value()).as_deref(), Some("b"));
+    // an action is pressed
+    assert_eq!(click(&mut panel, places(4).0), changed("go", ""));
+    // a press let go of somewhere else does nothing
+    panel.press(places(1).0 .0, places(1).0 .1);
+    assert_eq!(
+        panel.release(places(4).0 .0, places(4).0 .1),
+        Outcome::Nothing
+    );
+}
+
+#[test]
+fn a_slider_follows_the_mouse_in_its_steps() {
+    let mut panel = panel();
+    let track = panel.track(panel.row_rect(3));
+    let y = track.top + track.height / 2;
+    let end = track.left + track.width - 1;
+    let set = |value: &str| {
+        Some(Change {
+            id: "level".into(),
+            value: value.into(),
+        })
+    };
+    // it is set as it is dragged: the right end is the most, and past it still the most
+    panel.press(track.left + 2, y);
+    assert_eq!(
+        panel.drag(track.left + 2, y),
+        None,
+        "where it stands already"
+    );
+    assert_eq!(panel.drag(end + 50, y - 40), set("100"));
+    assert_eq!(panel.drag(end + 60, y), None, "no further");
+    // the middle is the step nearest to it: 70 of 40..100
+    assert_eq!(panel.drag(track.left + track.width / 2, y), set("70"));
+    // letting go sets nothing more
+    assert_eq!(
+        panel.release(track.left + track.width / 2, y),
+        Outcome::Nothing
+    );
+    // a press on the track sets it there at once
+    panel.press(end, y);
+    assert_eq!(panel.drag(end, y), set("100"));
+}
+
+#[test]
+fn the_list_shows_pages_and_the_top_has_the_close_button() {
+    let mut panel = panel();
+    let (w, h) = panel.size();
+    assert_eq!(panel.spot(w / 2, 5), Some(Spot::Title));
+    let close = panel.close_rect();
+    assert_eq!(panel.spot(close.left + 4, close.top + 4), Some(Spot::Close));
+    assert_eq!(
+        click(&mut panel, (close.left + 4, close.top + 4)),
+        Outcome::Close
+    );
+    let tab = panel.tab_rect(1);
+    assert_eq!(panel.page(), 0);
+    assert_eq!(
+        click(&mut panel, (tab.left + tab.width / 2, tab.top + 5)),
+        Outcome::Nothing
+    );
+    assert_eq!(panel.page(), 1);
+    // the second page's one row is text: nothing to press, and the panel keeps its size
+    assert_eq!(panel.spot(places(0).1 .0, places(0).1 .1), None);
+    assert_eq!(panel.size(), (w, h));
+    assert_eq!(panel.spot(w, 5), None, "past the edge is not the panel");
+}
+
+fn resources() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("alpaca-panel-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The app started for a shell that shows the app's own panels, or one that does not.
+fn start(name: &str, draws: bool) -> App {
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(scratch(name)),
+        Player::silent(),
+    );
+    app.set_draws_panels(draws);
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+    app
+}
+
+/// The place `x`, `y` of the Preferences, in its units, as the pointer calls take places: the
+/// layout pixel of the viewport it is in. A unit is a point until the shell says otherwise.
+fn on_panel(app: &App, (x, y): (i32, i32)) -> (i32, i32) {
+    let view = app.windows().into_iter().last().unwrap();
+    assert_eq!(view.id, PREFERENCES_WINDOW);
+    app.layout_point(view.frame.x + x, view.frame.y + y)
+}
+
+/// Where the row with `id` of the Preferences' page `page` is on the viewport: its control.
+fn row_at(app: &App, page: usize, id: &str) -> (i32, i32) {
+    let mut panel = Panel::new("", app.preference_pages(), Palette::default());
+    panel.show_page(page);
+    let index = panel.pages()[page]
+        .rows
+        .iter()
+        .position(|r| r.id == id)
+        .unwrap();
+    on_panel(app, places_in(&panel, index).1)
+}
+
+fn press(app: &mut App, at: (i32, i32)) {
+    app.pointer_down(at.0, at.1, 1);
+    app.pointer_up(at.0, at.1);
+    app.step();
+}
+
+#[test]
+fn a_shell_that_does_not_show_panels_is_asked_for_its_own_preferences() {
+    let mut app = start("asked", false);
+    app.command(command::PREFERENCES);
+    assert_eq!(app.take_requests(), [Request::Preferences]);
+    assert!(!app.preferences_shown());
+    assert_eq!(app.windows().len(), 3, "the skin's windows only");
+}
+
+#[test]
+fn the_app_shows_its_preferences_and_a_press_sets_one() {
+    let mut app = start("shown", true);
+    app.command(command::PREFERENCES);
+    assert!(
+        app.take_requests().is_empty(),
+        "nothing is asked of the shell"
+    );
+    assert_ne!(app.step(), 0, "a window came");
+    let (id, frame, w, h, pixels, generation) = {
+        let views = app.windows();
+        assert_eq!(
+            views.len(),
+            4,
+            "the skin's three and the Preferences on top"
+        );
+        let v = &views[3];
+        (v.id, v.frame, v.w, v.h, v.pixels.to_vec(), v.generation)
+    };
+    assert_eq!(id, PREFERENCES_WINDOW);
+    assert_eq!(
+        (frame.w, frame.h),
+        (w, h),
+        "at single size a pixel is a point"
+    );
+    assert_eq!(pixels.len(), (w * h) as usize);
+    // its corners are round: clear at the very corner, drawn inside
+    let at = |x: i32, y: i32| pixels[(y * w + x) as usize] >> 24;
+    assert_eq!((at(0, 0), at(w - 1, h - 1)), (0, 0));
+    assert_eq!((at(w / 2, h / 2), at(20, 20)), (0xff, 0xff));
+    // nothing changed: no drawing
+    assert_eq!(app.step(), 0);
+    assert_eq!(app.windows()[3].generation, generation);
+
+    // the mouse over a row lights it: a part of the window is drawn again, not all of it
+    let at = row_at(&app, 0, "double");
+    app.hover(at.0, at.1);
+    assert_ne!(app.step(), 0);
+    let changed = app.windows()[3].changed;
+    assert!(changed.height < h && changed.height > 0, "{changed:?}");
+
+    // a press on "Double size" sets it: the skin is twice as large, the panel is as it was
+    press(&mut app, at);
+    assert_eq!(app.zoom(), 2);
+    app.step();
+    let view = app.windows().into_iter().last().unwrap();
+    assert_eq!((view.frame.w, view.frame.h), (w, h));
+    assert_eq!((view.w, view.h), (w, h));
+    let corner = (view.frame.x, view.frame.y);
+    assert_eq!(corner, (frame.x, frame.y), "and where it was");
+    let double = app.preference_pages()[0]
+        .rows
+        .iter()
+        .find(|r| r.id == "double")
+        .map(|r| r.value());
+    assert_eq!(double.as_deref(), Some("1"));
+
+    // the skin does not get what goes to the panel: its windows stay where they are
+    let before: Vec<_> = app.frames();
+    let title = on_panel(&app, (100, 6));
+    app.pointer_down(title.0, title.1, 2);
+    app.pointer_move(title.0 + 30, title.1 + 20);
+    app.pointer_up(title.0 + 30, title.1 + 20);
+    assert_ne!(app.step(), 0);
+    assert_eq!(app.frames(), before);
+    let moved = app.windows().into_iter().last().unwrap().frame;
+    assert_eq!(
+        (moved.x, moved.y),
+        (corner.0 + 60, corner.1 + 40),
+        "dragged by its top"
+    );
+}
+
+#[test]
+fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
+    let mut app = start("sharp", true);
+    app.command(command::PREFERENCES);
+    app.step();
+    let (frame, w, h, dark) = {
+        let view = app.windows().into_iter().last().unwrap();
+        (view.frame, view.w, view.h, view.pixels.to_vec())
+    };
+    assert!(app.windows()[3].shadow && !app.windows()[0].shadow);
+    // a screen twice as sharp whose points are two pixels, as a Mac's: the same frame, four
+    // times the pixels
+    app.set_panel_scale(2.0, 2.0);
+    assert_ne!(app.step(), 0);
+    {
+        let view = app.windows().into_iter().last().unwrap();
+        assert_eq!((view.frame.w, view.frame.h), (frame.w, frame.h));
+        assert_eq!((view.w, view.h), (w * 2, h * 2));
+    }
+    // a screen that shows everything half as large again and counts in pixels, as Windows
+    // does at 150%: the frame grows with the pixels
+    app.set_panel_scale(1.5, 1.0);
+    app.step();
+    {
+        let view = app.windows().into_iter().last().unwrap();
+        assert_eq!((view.w, view.h), (w * 3 / 2, h * 3 / 2));
+        assert_eq!((view.frame.w, view.frame.h), (view.w, view.h));
+    }
+    // a press lands on the row under the point the shell names, at any scale
+    let panel = Panel::new("", app.preference_pages(), Palette::default());
+    let index = panel.pages()[0]
+        .rows
+        .iter()
+        .position(|r| r.id == "ontop")
+        .unwrap();
+    let (x, y) = places_in(&panel, index).0;
+    let point = {
+        let view = app.windows().into_iter().last().unwrap();
+        (view.frame.x + x * 3 / 2, view.frame.y + y * 3 / 2)
+    };
+    let at = app.layout_point(point.0, point.1);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_down(at.0, at.1, 1);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_up(at.0, at.1);
+    assert!(app.on_top());
+
+    // a system that shows its windows light: the panel is light
+    app.set_panel_scale(1.0, 1.0);
+    app.step();
+    app.set_dark(false);
+    assert_ne!(app.step(), 0);
+    let view = app.windows().into_iter().last().unwrap();
+    let middle = (h / 2 * w + w * 3 / 4) as usize;
+    let lightness = |p: u32| (p >> 16 & 0xff) + (p >> 8 & 0xff) + (p & 0xff);
+    assert!(lightness(dark[middle]) < 200 && lightness(view.pixels[middle]) > 600);
+}
+
+#[test]
+fn a_choice_is_picked_from_the_shells_menu() {
+    let mut app = start("choice", true);
+    app.command(command::PREFERENCES);
+    app.step();
+    // the Playback page: the second in the list
+    let tab = {
+        let r = Panel::new("", app.preference_pages(), Palette::default()).tab_rect(1);
+        on_panel(&app, (r.left + r.width / 2, r.top + r.height / 2))
+    };
+    press(&mut app, tab);
+    let shown = Rc::new(std::cell::RefCell::new(String::new()));
+    let seen = shown.clone();
+    app.set_menu_handler(Some(Rc::new(move |menu: &str| {
+        *seen.borrow_mut() = menu.to_string();
+        2
+    })));
+    assert!(!app.time_remaining());
+    let at = row_at(&app, 1, "time");
+    press(&mut app, at);
+    assert_eq!(
+        *shown.borrow(),
+        "C\t1\t1\t0\tTime elapsed\nC\t2\t0\t0\tTime remaining\n",
+        "the options, the one picked now checked"
+    );
+    assert!(app.time_remaining(), "the second was picked");
+    // no menu to show: the next option is taken
+    app.set_menu_handler(None);
+    press(&mut app, at);
+    assert!(!app.time_remaining());
+}
+
+#[test]
+fn the_close_box_closes_the_preferences() {
+    let mut app = start("close", true);
+    app.command(command::PREFERENCES);
+    app.step();
+    let close = {
+        let r = Panel::new("", app.preference_pages(), Palette::default()).close_rect();
+        on_panel(&app, (r.left + 4, r.top + 4))
+    };
+    app.pointer_down(close.0, close.1, 1);
+    app.pointer_up(close.0, close.1);
+    assert!(!app.preferences_shown());
+    // Escape closes it too, in its own window only
+    app.command(command::PREFERENCES);
+    let main = app.main_window().unwrap();
+    assert!(!app.key_in(main, "escape") && app.preferences_shown());
+    assert!(app.key_in(PREFERENCES_WINDOW, "escape"));
+    assert!(!app.preferences_shown());
+    assert_ne!(app.step(), 0, "a window went");
+    assert_eq!(app.windows().len(), 3);
+}
+
+#[test]
+fn every_window_is_written_as_a_picture() {
+    let mut app = start("dump", true);
+    app.command(command::PREFERENCES);
+    app.step();
+    let folder = scratch("dump-out");
+    let lines = app.dump(&folder).unwrap();
+    assert_eq!(
+        lines.len(),
+        5,
+        "the skin, its three windows and the Preferences"
+    );
+    assert_eq!(lines[0], "skin walkit-classic.wsz zoom 1");
+    assert!(lines[1].starts_with("window 0 id "), "{}", lines[1]);
+    assert!(
+        lines[4].starts_with(&format!("window 3 id {PREFERENCES_WINDOW} frame ")),
+        "{}",
+        lines[4]
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("windows.txt")).unwrap(),
+        lines.join("\n") + "\n"
+    );
+    let pngs = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".png"))
+        .count();
+    assert_eq!(pngs, 4);
+    // a picture is a PNG of the window's size
+    let file = folder.join(format!("window-3-{PREFERENCES_WINDOW}.png"));
+    let bytes = std::fs::read(file).unwrap();
+    assert_eq!(&bytes[1..4], b"PNG");
+    let (w, h) = {
+        let views = app.windows();
+        (views[3].w as u32, views[3].h as u32)
+    };
+    assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), w);
+    assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), h);
+}
+
+#[test]
+fn pages_named_at_the_side_are_picked_there() {
+    let mut pages = panel().pages().to_vec();
+    pages.extend(pages.clone());
+    let mut panel = Panel::new("Many", pages, Palette::default());
+    let (w, h) = panel.size();
+    // the rows start past the list, and both under the strip the panel is dragged by
+    let row = panel.row_rect(1);
+    let tab = panel.tab_rect(3);
+    assert!(tab.right() <= row.left && row.right() <= w);
+    assert_eq!(panel.spot(tab.left + 5, 5), Some(Spot::Title));
+    assert_eq!(panel.spot(tab.left + 5, tab.top + 5), Some(Spot::Tab(3)));
+    assert_eq!(
+        click(&mut panel, (tab.left + 5, tab.top + 5)),
+        Outcome::Nothing
+    );
+    assert_eq!(panel.page(), 3);
+    // a toggle of the first page, pressed in its row
+    panel.show_page(0);
+    let at = places_in(&panel, 1).0;
+    assert_eq!(panel.spot(at.0, at.1), Some(Spot::Row(1)));
+    assert_eq!(panel.size(), (w, h));
+}
+
+/// A plug-in with a switch, a slider, a choice and two presets.
+const PLUGIN: &str = r#"
+plugin {
+  id = "test.gain", name = "Test Gain", version = "1.0", author = "A tester",
+  about = "For the tests.",
+}
+
+local gain = param.number {
+  id = "gain", name = "Gain", min = -12, max = 12, default = 0, unit = "db",
+}
+local flip = param.toggle { id = "flip", name = "Flip", default = false }
+
+presets {
+  { name = "Loud", values = { gain = 6 } },
+  { name = "Soft", values = { gain = -6 } },
+}
+
+function build(g, ctx)
+  local out = {}
+  for ch = 0, ctx.channels - 1 do
+    out[ch] = g.mul(g.input(ch), gain)
+  end
+  return out
+end
+"#;
+
+#[test]
+fn the_effects_are_pages_of_the_rack() {
+    let config = scratch("effects");
+    let plugins = config.join("Plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.set_draws_panels(true);
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+    app.command(command::EFFECTS);
+    assert!(
+        app.take_requests().is_empty(),
+        "nothing is asked of the shell"
+    );
+    assert!(app.effects_shown());
+    app.step();
+    let pages = app.effect_pages();
+    assert!(
+        pages.len() >= 6,
+        "the effects that come with the app: {}",
+        pages.len()
+    );
+    assert!(pages.iter().all(|p| !p.lit), "none is on at first");
+    assert_eq!(pages[0].rows[0].id, "on");
+    assert_eq!(pages[0].rows.last().map(|r| r.id.as_str()), Some("add"));
+    {
+        let views = app.windows();
+        let view = views.last().unwrap();
+        assert_eq!(view.id, EFFECTS_WINDOW);
+        let middle = (view.h / 2 * view.w + view.w / 2) as usize;
+        assert_eq!(view.pixels[middle] >> 24, 0xff);
+    }
+
+    // switching the first effect on lights its page
+    app.set_effect_row(0, "on", "1");
+    assert!(app.effect_pages()[0].lit);
+    assert!(app.player.borrow().rack.effects()[0].on);
+
+    // every slider goes from its least to its most over the same steps
+    let slider = pages[0]
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, Kind::Slider { .. }))
+        .expect("the first effect has a slider");
+    let param: usize = slider.id.strip_prefix("p.").unwrap().parse().unwrap();
+    let (min, max) = {
+        let player = app.player.borrow();
+        let spec = &player.rack.effects()[0].plugin.params[param];
+        (spec.min, spec.max)
+    };
+    app.set_effect_row(0, &slider.id, "200");
+    assert_eq!(app.player.borrow().rack.effects()[0].values[param], max);
+    app.set_effect_row(0, &slider.id, "0");
+    assert_eq!(app.player.borrow().rack.effects()[0].values[param], min);
+
+    // the add button asks for a plug-in file; a picked one is added, shown, and can go again
+    app.set_effect_row(0, "add", "");
+    assert_eq!(app.take_requests(), [Request::Ask(Ask::Plugin)]);
+    let file = config.join("gain.lua");
+    std::fs::write(&file, PLUGIN).unwrap();
+    app.picked(Ask::Plugin, &[file.to_string_lossy().into_owned()]);
+    let requests = app.take_requests();
+    assert!(requests.is_empty(), "the plug-in is taken: {requests:?}");
+    let pages = app.effect_pages();
+    let added = pages.len() - 1;
+    assert_eq!(pages[added].title, "Test Gain");
+    let ids: Vec<&str> = pages[added].rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["on", "preset", "p.0", "p.1", "", "remove", "add"]);
+    assert!(
+        matches!(&pages[added].rows[1].kind, Kind::Choice { value, options }
+        if value == "Custom" && options.len() == 2)
+    );
+    assert!(
+        matches!(&pages[added].rows[2].kind, Kind::Slider { value: 100, text, .. }
+        if text.contains("dB"))
+    );
+    // a preset puts the controls where it says, and is then the one shown
+    app.set_effect_row(added, "preset", "0");
+    assert_eq!(app.player.borrow().rack.effects()[added].values[0], 6.0);
+    assert!(
+        matches!(&app.effect_pages()[added].rows[1].kind, Kind::Choice { value, .. } if value == "0")
+    );
+    app.set_effect_row(added, "p.1", "1");
+    assert_eq!(app.player.borrow().rack.effects()[added].values[1], 1.0);
+    app.set_effect_row(added, "remove", "");
+    assert_eq!(app.effect_pages().len(), added);
+
+    // what is not a plug-in is said so
+    std::fs::write(&file, "return 5").unwrap();
+    app.picked(Ask::Plugin, &[file.to_string_lossy().into_owned()]);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Error(_)]
+    ));
+}

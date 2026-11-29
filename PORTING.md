@@ -25,8 +25,9 @@ and what a quit keeps. It has no line that knows its system outside two places:
 The portable audio device also builds on a Mac, with `--features portable-output`: there it
 was run and measured, with the right speed through its converter and no underruns.
 
-What has not been done: nobody has linked or run the core on Windows or Linux. The checks
-above compile every line for those systems and stop there.
+The core has been linked and run on Windows 11 on ARM (in a VM), inside the desktop shell
+below; the portable audio device ran there through WASAPI (the analyzer moves, and it reads
+the blocks the device takes), at volume 0, so nobody listened. It has not been run on Linux.
 
 ## What a shell does
 
@@ -71,6 +72,29 @@ What is left in the Mac's shell opens windows, panels and timers, and draws; it 
 nothing. The Effects window's controls are built in Swift from the rack's description, and a
 second shell builds its own.
 
+## The desktop shell for Windows and Linux
+
+`apps/desktop/` is one shell in Rust for both, on `alpaca_core::app::App` as a crate. winit
+gives the windows and the events on both; `src/present/` is the part written for each system:
+layered windows on Windows, softbuffer elsewhere. It runs on the Mac too (`present/mac.rs`: a
+layer with an `IOSurface`, the system's menus, the windows as one group), where it is to take
+the Swift shell's place once it does all that one does (PLAN.md). `tools/build-windows.sh` builds it for
+Windows on ARM from a Mac with zig; the program looks for `resources` beside it.
+
+| A shell's job | In `apps/desktop` |
+| --- | --- |
+| One window for each of the skin's, placed where the core says | `Shell::apply`, from `App::frames`; on Windows the others are owned by the main window, as Winamp's are |
+| The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors elsewhere |
+| Showing a window's pixels, scaled by whole numbers | `present::Surface`; `present::scale` where the system does not scale them itself |
+| The app's own windows (Preferences, Effects) | shown as the skin's are, from `App::windows`; the shell says how sharp the screen is (`App::set_panel_scale`, from winit's scale factor and `present::density`), whether the system is dark (`App::set_dark`) and the mouse's point (`App::set_pointer_point`), and gives such a window the system's shadow where there is one (`View::shadow`) |
+| The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance |
+| The keys | `keys::name` into `App::key_in` |
+| Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
+| Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
+| Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error; the rest are not done yet |
+| Sleeping until the next step | `ControlFlow::WaitUntil` from `App::next_due_ms`; while minimized only a playing song is polled |
+| A panic in the engine | every call goes through `App::guarded` |
+
 ## Windows
 
 - **Windows with holes**: a layered window (`WS_EX_LAYERED` with `UpdateLayeredWindow`) takes
@@ -80,10 +104,14 @@ second shell builds its own.
   numbers with nearest pixels (`StretchBlt` in `COLORONCOLOR` mode into the layered window's
   bitmap, or a swap chain with point sampling). On a screen at 150% the choice is between 1x
   and 2x, as on the Mac.
-- **A shell in Rust** with the `windows` crate is the least code: it uses the core as a
-  crate, with no C interface between, and the one language builds the whole app with `cargo`.
-- **Audio**: `portable.rs` asks WASAPI for its shared-mode format. It compiles; it has not
-  been heard.
+- **A shell in Rust** uses the core as a crate, with no C interface between, and the one
+  language builds the whole app with `cargo`: `apps/desktop`.
+- **winit and layered windows**: winit writes a window's extended style anew whenever one of
+  its own flags changes (shown, on top, minimized), which drops `WS_EX_LAYERED`; the shell
+  sets it again before each update. A layered window grown by `UpdateLayeredWindow` alone kept
+  showing only the size it was made at, so the shell sizes it with `SetWindowPos` first.
+- **Audio**: `portable.rs` asks WASAPI for its shared-mode format. It ran in the VM, at
+  volume 0.
 - **Milkdrop**: libprojectM builds on Windows with CMake and wants an OpenGL 3.3 context, which
   WGL gives. The Visualizer's logic is the same.
 - **Media keys**: the System Media Transport Controls.

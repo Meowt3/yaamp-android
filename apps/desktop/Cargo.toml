@@ -1,0 +1,67 @@
+[package]
+name = "alpaca-desktop"
+description = "Alpaca for Windows and Linux: the shell around the core, in Rust"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+rust-version = "1.85"
+
+[[bin]]
+name = "alpaca"
+path = "src/main.rs"
+
+[dependencies]
+alpaca-core = { path = "../../core" }
+winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+
+# Windows shows the pixels through layered windows: per-pixel alpha, and a click on a clear
+# pixel goes to the window under it
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_System_Com",
+] }
+
+# the Mac shows them through a layer the window server scales, and draws its menus with AppKit
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-quartz-core = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-io-surface = "0.3"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+softbuffer = { version = "0.4.6", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
+
+# the core's list, for the same reasons
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_lossless = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+similar_names = "allow"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# a panic in the engine unwinds to App::guarded, which breaks the skin and keeps the app
+panic = "unwind"
+debug = "line-tables-only"

@@ -21,9 +21,12 @@ use std::sync::Arc;
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
-use walkit::player::{Status, Track};
+/// Whether the player plays, is paused or stopped, as [`Player::status`] says.
+pub use walkit::player::Status;
+use walkit::player::Track;
 
 use crate::dsp::rack::Rack;
+use crate::sources::{self, MusicSource};
 use decode::{FileInfo, Stream};
 use output::{Output, Shared, Source};
 
@@ -70,12 +73,12 @@ pub const EQ_PRESETS: [(&str, i32, [i32; 10]); 17] = [
 ];
 
 /// The file name endings of the audio files a folder is searched for.
-const AUDIO_TYPES: [&str; 13] = [
+pub(crate) const AUDIO_TYPES: [&str; 13] = [
     "mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "caf",
 ];
 /// The file name endings of a playlist file, and of a skin.
-const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
-const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
+pub(crate) const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
+pub(crate) const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
 
 /// What a file or an address the listener opens is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +126,29 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// A track of a music source, at its place `address` in the playlist, with what the
+    /// source says of it: its title, with the artist before it when it names one, and its
+    /// length. Its sound comes as plain samples at the sources' rate.
+    pub fn of_source(address: &Path, title: &str, artist: &str, length_ms: i32) -> Entry {
+        let title = if artist.is_empty() {
+            title.to_string()
+        } else {
+            format!("{artist} - {title}")
+        };
+        Entry {
+            path: address.to_path_buf(),
+            title,
+            info: FileInfo {
+                length_ms,
+                sample_rate: sources::SAMPLE_RATE,
+                channels: 2,
+                bitrate_kbps: 1411,
+                tags: BTreeMap::new(),
+                codec: "PCM".into(),
+            },
+        }
+    }
+
     /// Reads the file at `path`: what it is and what it is called. A radio stream's address is
     /// taken as it is: what the stream is shows when it plays.
     pub fn read(path: &Path) -> Result<Entry, String> {
@@ -189,6 +215,10 @@ pub struct Player {
     volume: i32,
     pan: i32,
     shuffle: bool,
+    /// Set to stop when the song that plays is over, in place of going on to the next.
+    stop_after: bool,
+    /// The music sources whose tracks the playlist can hold.
+    sources: Vec<Arc<dyn MusicSource>>,
     repeat: bool,
     crossfade: bool,
     eq_bands: [i32; 10],
@@ -231,6 +261,8 @@ impl Player {
             volume: FIRST_VOLUME,
             pan: 0,
             shuffle: false,
+            stop_after: false,
+            sources: Vec::new(),
             repeat: false,
             crossfade: false,
             eq_bands: [128; 10],
@@ -432,7 +464,9 @@ impl Player {
             .playlist
             .iter()
             .enumerate()
-            .filter(|(_, e)| !decode::is_url(&e.path) && !e.path.exists())
+            .filter(|(_, e)| {
+                !decode::is_url(&e.path) && sources::parts(&e.path).is_none() && !e.path.exists()
+            })
             .map(|(row, _)| row)
             .collect();
         self.remove(&dead);
@@ -583,7 +617,7 @@ impl Player {
         } else {
             entry.info.sample_rate.max(8000)
         };
-        let (stream, ring) = decode::spawn(entry.path.clone(), start_ms, rate);
+        let (stream, ring) = self.begin(entry, start_ms, rate);
         self.playing = Some(Playing {
             stream,
             start_ms,
@@ -662,6 +696,64 @@ impl Player {
         self.shared.tap.clear();
     }
 
+    /// The music sources whose tracks the playlist can hold are `sources` now.
+    pub fn set_sources(&mut self, sources: Vec<Arc<dyn MusicSource>>) {
+        self.sources = sources;
+    }
+
+    /// The music sources, as last set.
+    pub fn sources(&self) -> &[Arc<dyn MusicSource>] {
+        &self.sources
+    }
+
+    /// Adds a track of the source `source` to the end of the playlist; its place.
+    pub fn add_track(&mut self, source: &str, track: &sources::Track) -> usize {
+        self.forget_next();
+        let address = sources::address(source, &track.id);
+        self.playlist.push(Entry::of_source(
+            &address,
+            &track.title,
+            &track.artist,
+            track.length_ms,
+        ));
+        self.playlist.len() - 1
+    }
+
+    /// Puts an entry made elsewhere at the end of the playlist: a source's track as it was
+    /// kept between runs.
+    pub fn add_entry(&mut self, entry: Entry) {
+        self.forget_next();
+        self.playlist.push(entry);
+    }
+
+    /// Starts reading `entry` from `start_ms`: a file or a stream decoded at `rate`, a
+    /// source's track as the plain samples its source hands over.
+    fn begin(&self, entry: &Entry, start_ms: i32, rate: u32) -> (Arc<Stream>, rtrb::Consumer<f32>) {
+        let Some((id, track)) = sources::parts(&entry.path) else {
+            return decode::spawn(entry.path.clone(), start_ms, rate);
+        };
+        let source = self.sources.iter().find(|s| s.id() == id).cloned();
+        let open: decode::Opener = Box::new(move || match source {
+            Some(source) => source.audio(&track, start_ms),
+            None => Err(format!("the source {id} is not there")),
+        });
+        decode::spawn_plain(open, sources::SAMPLE_RATE, entry.title.clone())
+    }
+
+    /// Whether the player stops when the song that plays is over.
+    pub fn stop_after_current(&self) -> bool {
+        self.stop_after
+    }
+
+    /// Stops when the song that plays is over, in place of going on to the next, or not.
+    /// It holds for that one song.
+    pub fn set_stop_after_current(&mut self, on: bool) {
+        self.stop_after = on;
+        if on {
+            self.forget_next();
+        }
+    }
+
     /// Lets go of the song picked to follow: the playlist or its order changed.
     fn forget_next(&mut self) {
         if let Some(stream) = self.next.take().and_then(|n| n.stream) {
@@ -677,6 +769,7 @@ impl Player {
             return;
         };
         let ready = self.status == Status::Playing
+            && !self.stop_after
             && self.next.is_none()
             && playing.waiting.is_none()
             && playing.stream.decoded_all.load(Ordering::Acquire)
@@ -699,7 +792,7 @@ impl Player {
             });
             return;
         }
-        let (stream, ring) = decode::spawn(entry.path.clone(), 0, rate);
+        let (stream, ring) = self.begin(entry, 0, rate);
         let unheard = match &mut self.output {
             Some(output) => {
                 output.play(Source {
@@ -904,6 +997,15 @@ impl Player {
                 .is_some_and(|p| p.stream.ended.load(Ordering::Acquire));
         if !ended {
             self.decode_ahead();
+            return;
+        }
+        // asked to stop after this song: it is the next one that waits, not playing
+        if std::mem::take(&mut self.stop_after) {
+            let next = self.following();
+            self.stop();
+            if let Some(next) = next {
+                self.index = next;
+            }
             return;
         }
         if let Some(next) = self.next.take() {

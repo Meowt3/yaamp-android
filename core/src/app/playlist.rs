@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use super::App;
+use super::{App, Menu};
 use crate::player::{decode, Player};
 use crate::skin::Skin;
 
@@ -35,6 +35,9 @@ impl App {
     /// of a wheel, or with `precise` in points of a trackpad, which the list then follows as
     /// far as the fingers move.
     pub fn wheel(&mut self, at: (i32, i32), delta: f32, precise: bool) {
+        if self.panel_at(at.0, at.1) {
+            return;
+        }
         let zoom = self.zoom as f32;
         // a turn of nothing asks the engine whether a list is under the point
         let over_list = self
@@ -106,9 +109,16 @@ impl App {
     /// Every other key, and every key in another window, is [`App::key`]'s. False for a key
     /// that is none of these.
     pub fn key_in(&mut self, window: u32, key: &str) -> bool {
+        // in one of the app's own windows Escape closes it; its other keys are the player's
+        if self.panel_key(window, key) {
+            return true;
+        }
+        // Shift with a key that moves the selection widens it; with any other it is part of
+        // the key, as in Winamp's Shift+L
+        let moves = ["up", "down", "pageup", "pagedown", "home", "end"];
         let (range, plain) = match key.strip_prefix("shift+") {
-            Some(plain) => (true, plain),
-            None => (false, key),
+            Some(plain) if moves.contains(&plain) => (true, plain),
+            _ => (false, key),
         };
         // in the visualizer's own window the arrows, R and space change the preset, as in the
         // Milkdrop window
@@ -117,6 +127,22 @@ impl App {
         }
         if self.list_window() != Some(window) && !self.playlist_has_keys(window) {
             return self.key(plain);
+        }
+        // the playlist's own keys, as its menus show them: Ctrl+A selects all here, where in
+        // the other windows it keeps the player on top
+        let own = [
+            Menu::PlaylistRow,
+            Menu::PlaylistSelect,
+            Menu::PlaylistRemove,
+            Menu::PlaylistMisc,
+            Menu::PlaylistList,
+        ];
+        if let Some(id) = own.iter().find_map(|menu| self.shortcut(*menu, plain)) {
+            // delete and return go on to mean what they mean with nothing selected too
+            if !matches!(plain, "delete" | "return") {
+                self.command(id);
+                return true;
+            }
         }
         let screen = self.rows_in_view();
         let last = self.player.borrow().entries().len() as i32 - 1;
@@ -267,7 +293,8 @@ impl App {
         let row = *self.selection().first()?;
         let player = self.player.borrow();
         let path = &player.entries().get(row)?.path;
-        (!decode::is_url(path)).then(|| path.clone())
+        // a file has a folder to be shown in; a stream and a source's track have none
+        (!decode::is_url(path) && crate::sources::parts(path).is_none()).then(|| path.clone())
     }
 
     /// What is known of the playlist's entry at `row`, for a shell to show: its title on the

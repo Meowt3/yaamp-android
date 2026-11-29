@@ -2,6 +2,7 @@
 
 //! The skin worn: wearing one, where its windows are, running it and answering its buttons.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use super::screens::{self, Area};
@@ -25,6 +26,9 @@ impl App {
     /// another way than a press on it: the skin shows it as the one in front, and the window
     /// that was as one behind.
     pub fn focus(&mut self, window: u32) {
+        if self.panel_focus(window) {
+            return;
+        }
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.focus_window(Skin::window_id(window));
         }
@@ -34,6 +38,7 @@ impl App {
     /// is drawn inactive, as Winamp's are, and the window that had the focus shows it again
     /// when the app is active again.
     pub fn set_active(&mut self, active: bool) {
+        self.active = active;
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.set_app_active(active);
         }
@@ -72,6 +77,50 @@ impl App {
                 )
             })
             .collect()
+    }
+
+    /// Every window of the skin on the desktop, in points, bottom to top, by the engine's id,
+    /// as the last step left them: where a shell puts its window for each, `zoom` points to a
+    /// layout pixel.
+    pub fn frames(&self) -> Vec<(u32, Area)> {
+        let (ox, oy) = self.origin();
+        let z = self.zoom;
+        let windows = self.skin.as_ref().map_or(&[][..], |skin| skin.windows());
+        windows
+            .iter()
+            .map(|w| {
+                let r = w.rect;
+                let area = Area::new(ox + r.left * z, oy + r.top * z, r.width * z, r.height * z);
+                (w.id, area)
+            })
+            .collect()
+    }
+
+    /// The place `x`, `y` on the desktop, in points, as the layout pixel of the viewport it is
+    /// in: what the pointer calls take.
+    pub fn layout_point(&self, x: i32, y: i32) -> (i32, i32) {
+        let (ox, oy) = self.origin();
+        (
+            (x - ox).div_euclid(self.zoom),
+            (y - oy).div_euclid(self.zoom),
+        )
+    }
+
+    /// Runs `f` on the app and gives its answer. A panic in it, which is the engine's when it
+    /// comes from the skin, is reported and gives `fallback`, and the skin worn does nothing
+    /// more ([`App::step`] gives 0 for it). A shell makes its calls into the app through this,
+    /// so a skin that breaks the engine does not take the app down with it.
+    pub fn guarded<T>(&mut self, fallback: T, f: impl FnOnce(&mut App) -> T) -> T {
+        match catch_unwind(AssertUnwindSafe(|| f(self))) {
+            Ok(answer) => answer,
+            Err(payload) => {
+                eprintln!("alpaca: {}", panic_text(payload.as_ref()));
+                if let Some(skin) = self.skin.as_mut() {
+                    skin.broken = true;
+                }
+                fallback
+            }
+        }
     }
 
     /// Every window on the desktop, in points, by the engine's id, as the engine has them
@@ -418,10 +467,13 @@ impl App {
     fn give_menu_handler(&mut self) {
         let handler = self.menu_handler.clone();
         if let Some(skin) = self.skin.as_mut() {
-            skin.set_menu_handler(
-                handler
-                    .map(|show| -> crate::host::MenuHandler { Box::new(move |menu| show(menu)) }),
-            );
+            let shown = self.menu_shown.clone();
+            skin.set_menu_handler(handler.map(|show| -> crate::host::MenuHandler {
+                Box::new(move |menu| {
+                    shown.set(true);
+                    show(menu)
+                })
+            }));
         }
     }
 
@@ -441,14 +493,19 @@ impl App {
     }
 
     /// Runs the skin and answers what its buttons asked for. Says what changed, as
-    /// [`Skin::step`] does.
+    /// [`Skin::step`] does; nothing once the skin broke ([`App::guarded`]).
     pub fn step(&mut self) -> u32 {
+        if self.skin.as_ref().is_some_and(|skin| skin.broken) {
+            return 0;
+        }
         if self.playlist_due == 1 {
             self.playlist_due = 0;
             self.put_back_playlist();
         }
         self.let_go_when_due();
+        self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
+        flags |= self.step_panels();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
         // again where they were put elsewhere, so the shell has their places now
         if (flags & skin::MOVED != 0 || self.unsettled) && self.settle() {
@@ -481,6 +538,10 @@ impl App {
     pub fn next_due_ms(&mut self) -> i64 {
         if self.playlist_due > 0 {
             return 0;
+        }
+        // a stop that fades is stepped as a screen draws
+        if self.fade.is_some() {
+            return 16;
         }
         let skin = self.skin.as_mut().map_or(-1, |skin| skin.next_due_ms());
         // a release held back is told when its press has shown long enough
@@ -585,4 +646,13 @@ fn parse_area(text: &str) -> Option<Area> {
     let mut parts = text.split(',').map(|part| part.trim().parse::<i32>().ok());
     let mut next = || parts.next().flatten();
     Some(Area::new(next()?, next()?, next()?, next()?))
+}
+
+/// The text of a panic's payload.
+pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the engine stopped".into())
 }

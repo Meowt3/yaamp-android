@@ -13,22 +13,28 @@
 //! down: a layout pixel of the skin is [`App::zoom`] points. The shell says where its screens
 //! are ([`App::set_screens`]); the app keeps every window where one of them shows it.
 
+mod checks;
 mod commands;
 mod effects;
 mod menu;
 mod options;
+mod panels;
 mod playlist;
 mod pointer;
 mod prefs;
 mod request;
 mod screens;
+mod sources;
 mod visualizer;
 mod worn;
 
+pub use menu::{menu_items, MenuItem};
 pub use options::Options;
+pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
 pub use pointer::Cursor;
-pub use request::{command, Ask, Menu, Request};
+pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
+pub(crate) use worn::panic_text;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -121,6 +127,36 @@ pub struct App {
     pressed_at: Option<std::time::Instant>,
     /// A release the skin has not been told of yet: the press was too short to be seen.
     release: Option<pointer::Release>,
+    /// Set once the listener's music sources were looked for.
+    sources_found: bool,
+    /// Set when the skin showed a menu of its own, by the handler: a right click that showed
+    /// none gets the main menu.
+    menu_shown: Rc<Cell<bool>>,
+    /// A stop that fades: when it began, and the volume to put back when it is done.
+    fade: Option<(std::time::Instant, i32)>,
+    /// Whether the shell shows the windows the app draws itself.
+    draws_panels: bool,
+    /// The windows the app shows itself, bottom to top: the Preferences, the Effects.
+    panels: Vec<panels::PanelWindow>,
+    /// Set when a panel came, went or moved: the next step says so.
+    panels_moved: bool,
+    /// The panel the mouse is down on: it has the mouse until it lets go.
+    panel_pressed: Option<panels::Which>,
+    /// Whether the app has the keyboard, as the shell last said.
+    active: bool,
+    /// Set when what a panel's rows show may have changed: the next step reads them again.
+    panels_stale: bool,
+    /// When the panels' rows were last read.
+    panels_read: std::time::Instant,
+    /// How large the panels are shown.
+    panel_look: panels::Look,
+    /// Whether the system shows its windows dark, as the shell last said: the panels follow.
+    dark: bool,
+    /// The fonts the panels are written in, once one was drawn.
+    ui_fonts: Option<crate::paint::UiFonts>,
+    /// Where the mouse is on the desktop in points, when the shell says so with its pointer
+    /// calls.
+    mouse: Option<(i32, i32)>,
 }
 
 impl App {
@@ -203,6 +239,20 @@ impl App {
             key_anchor: None,
             pressed_at: None,
             release: None,
+            sources_found: false,
+            menu_shown: Rc::default(),
+            fade: None,
+            draws_panels: false,
+            panels: Vec::new(),
+            panels_moved: false,
+            panel_pressed: None,
+            active: true,
+            panels_stale: false,
+            panels_read: std::time::Instant::now(),
+            panel_look: panels::Look::default(),
+            dark: true,
+            ui_fonts: None,
+            mouse: None,
             settings,
             options,
         };
@@ -234,6 +284,7 @@ impl App {
     /// Wears the first skin. The playlist comes back at the second [`App::step`] after it, so
     /// the skin shows before the songs are read.
     pub fn start(&mut self) {
+        self.find_sources();
         let builtin = self.builtin(if self.options.modern {
             MODERN_SKIN
         } else {
@@ -258,10 +309,10 @@ impl App {
             self.toggle_visualizer();
         }
         if self.options.show_effects {
-            self.request(Request::Effects);
+            self.show_effects();
         }
         if self.options.show_prefs {
-            self.request(Request::Preferences);
+            self.show_preferences();
         }
         self.request(Request::Menu);
     }
@@ -276,11 +327,15 @@ impl App {
             self.open(&waiting);
         } else {
             let songs = self.settings.get("songs").unwrap_or("").to_string();
+            let kept_tracks = self.kept_source_tracks();
             let mut player = self.player.borrow_mut();
             for song in songs.lines() {
                 let location = Path::new(song);
                 if is_url(song) || location.exists() {
                     player.add_location(location);
+                } else if let Some(entry) = kept_tracks.get(song) {
+                    // a source's track, as the list had it
+                    player.add_entry(entry.clone());
                 }
             }
             player.select(number_of(&self.settings, "song").unwrap_or(0).max(0) as usize);
@@ -340,6 +395,8 @@ impl App {
     fn request(&mut self, request: Request) {
         // one is enough of those that only say something changed
         let again = matches!(request, Request::Skin | Request::Look | Request::Menu);
+        // what these tell the shell changed, a panel's rows show too
+        self.panels_stale |= again;
         if !(again && self.requests.contains(&request)) {
             self.requests.push(request);
         }
@@ -474,6 +531,22 @@ impl App {
             self.settings
                 .set("volume", Some(&player.volume().to_string()));
             self.settings.set("songs", Some(&songs.join("\n")));
+            // a source's track keeps what the list shows of it: nothing is asked at a start
+            let tracks: Vec<String> = player
+                .entries()
+                .iter()
+                .filter(|e| crate::sources::parts(&e.path).is_some())
+                .map(|e| {
+                    let plain = e.title.replace(['\t', '\n'], " ");
+                    format!(
+                        "{}\t{}\t{plain}",
+                        e.path.to_string_lossy(),
+                        e.info.length_ms
+                    )
+                })
+                .collect();
+            self.settings
+                .set("sources.tracks", Some(&tracks.join("\n")));
             self.settings.set("song", Some(&player.index().to_string()));
             self.settings.set("player", Some(&player.state()));
         }
