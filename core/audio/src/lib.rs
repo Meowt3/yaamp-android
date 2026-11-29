@@ -11,6 +11,7 @@
 //! run and measured on a Mac.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use alpaca_player::device::{Device, Fill};
 
@@ -27,6 +28,9 @@ use portable::Output;
 pub mod resample;
 
 /// Opens the system's default output for stereo float at `sample_rate`, filled by `fill`.
+///
+/// # Errors
+/// Says why the device did not open.
 pub fn open(sample_rate: u32, fill: Fill) -> Result<Box<dyn Device>, String> {
     Ok(Box::new(Output::open(sample_rate, fill)?))
 }

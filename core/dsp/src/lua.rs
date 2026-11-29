@@ -6,6 +6,38 @@
 //! no way to load more code, for a limited time and in limited memory. It leaves a
 //! description of its controls and, for one audio format at a time, a graph of primitives
 //! ([`graph`](crate::graph)). No Lua runs while audio plays.
+//!
+//! A plug-in from its text to samples:
+//!
+//! ```
+//! use alpaca_dsp::graph::Engine;
+//! use alpaca_dsp::lua::Plugin;
+//!
+//! let plugin = Plugin::load(
+//!     r#"
+//!     plugin {
+//!       id = "example.level", name = "Level", version = "1.0", author = "Somebody",
+//!       about = "Makes it louder or softer.",
+//!     }
+//!     local level = param.number { id = "level", name = "Level", min = 0, max = 2, default = 1 }
+//!     function build(g, ctx)
+//!       local out = {}
+//!       for ch = 0, ctx.channels - 1 do
+//!         out[ch] = g.mul(g.input(ch), level)
+//!       end
+//!       return out
+//!     end
+//!     "#,
+//! )?;
+//! assert_eq!(plugin.info.name, "Level");
+//!
+//! // stereo at 44.1 kHz; at a level of 1 what goes in comes out
+//! let mut engine = Engine::new(plugin.build(44_100, 2)?);
+//! let mut samples = vec![0.25_f32; 64];
+//! engine.run(&mut samples);
+//! assert!(samples.iter().all(|s| (s - 0.25).abs() < 1e-3));
+//! # Ok::<(), String>(())
+//! ```
 
 use std::time::{Duration, Instant};
 
@@ -161,6 +193,10 @@ pub struct Plugin {
 impl Plugin {
     /// Loads a plug-in from its source. It is refused, with the reason, when the script fails,
     /// leaves something out, or cannot be built for stereo at 44.1, 48 and 22.05 kHz.
+    ///
+    /// # Errors
+    /// Says why the text is not a plug-in: Lua that does not run or runs too long, no `plugin`
+    /// block, or a graph the engine refuses.
     pub fn load(source: &str) -> Result<Plugin, String> {
         if source.len() > MAX_SOURCE {
             return Err(format!("the file is larger than {} KiB", MAX_SOURCE / 1024));
@@ -185,6 +221,9 @@ impl Plugin {
     }
 
     /// The plug-in's program for audio at `sample_rate` with `channels` channels.
+    ///
+    /// # Errors
+    /// Says why the graph could not be built for this sample rate and these channels.
     pub fn build(&self, sample_rate: u32, channels: usize) -> Result<Program, String> {
         let lua = run(&self.source)?;
         let build: mlua::Function = lua
