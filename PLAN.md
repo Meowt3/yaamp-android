@@ -318,8 +318,9 @@ they come back in this order (What to do next has it too):
     keys the menus show, `--dump` and `--bench`, and the size chosen from the screen: a
     listener who never chose one gets double size where the system shows everything half
     as large again or more (`App::set_panel_scale`).
-  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer, no
-    icon of its own in the taskbar and no file types it is known for.
+  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer and no
+    file types it is known for; its icon shows on its windows and in the taskbar
+    (`core/resources/icon.png`, set as each window's icon), not on the program's file.
   - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
     minimized and brought back together, and always above the main window, whatever order
     the engine has.
@@ -366,8 +367,13 @@ they come back in this order (What to do next has it too):
     R, S, Shift+V, Ctrl+V, Ctrl+Z, Ctrl+B, the playlist's Ctrl+A, Ctrl+I, Ctrl+R and the
     rest). New with it: Stop w/ fadeout, Stop after current, the list's start and end, ten
     tracks back and on, the playlist's and the equalizer's windows closed and shown.
-  - [ ] Not in the menus yet, as Winamp has them: Bookmarks, the Media Library and Video
-    windows, EasyMove, the Skin Browser. Wanted from walkit: a
+  - [x] Winamp's Skin Browser (Alt+S): the skins in a list in the app's own dialog; the
+    arrows wear one as they go, Return keeps it, Escape goes back to the one worn before.
+    Bookmarks (Alt+I, Ctrl+Alt+I and the Bookmarks menu under Play): kept as
+    `Bookmarks.m3u8` beside the settings; picked from the menu one plays in place of the
+    playlist; in the list of them Delete takes one out.
+  - [ ] Not in the menus yet, as Winamp has them: the Media Library and Video windows,
+    EasyMove. Wanted from walkit: a
     right click that does not press first (a press moves a slider; the volume and the
     balance are put back, the seek bar is not).
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
@@ -477,6 +483,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the Skin Browser and Bookmarks, both on the dialog. Wearing a skin makes
+  every window anew, the dialog's too: the shell gives a window that asks for typing the
+  keys when it shows, so the arrows go on through the skins. A key pressed in the moment
+  between the old windows and the new ones is lost.
 - 2026-11-30, the app asks in its own window. The UI crate got a line of text being
   typed (`field`) and a dialog (`dialog`: a sentence, the field, a list, two buttons),
   drawn with the pen the panels draw with, which moved to a module both share. A long
