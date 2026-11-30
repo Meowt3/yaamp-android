@@ -134,21 +134,30 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(titles(&app).len(), 4);
     assert_eq!(titles(&app)[3], "Zebra - Hoof");
-    // the first track found, chosen by the arrow, plays alone
+    // the first track found, chosen by the arrow: the list it is in plays, which is it
     app.key_in(LIBRARY_WINDOW, "down");
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Zebra - Hoof"]);
     // Escape empties the search, then closes the window
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(app.library_shown());
-    // with Shift the arrows pick more than one track, and all of them join the playlist
-    for key in ["home", "shift+down", "shift+return"] {
+    // Return on one track plays the whole list from that track on
+    for key in ["home", "down", "return"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     assert_eq!(
         titles(&app),
-        ["Zebra - Hoof", "Apple - Seed", "Zebra - Mane"]
+        ["Apple - Seed", "Zebra - Mane", "Zebra - Hoof"]
     );
+    assert_eq!(app.player.borrow().index(), 1);
+    // with Shift the arrows pick more than one track, and all of them join the playlist
+    for key in ["home", "shift+down", "shift+return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(titles(&app)[3..], ["Apple - Seed", "Zebra - Mane"]);
+    // Return with several picked plays those, not the list
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Apple - Seed", "Zebra - Mane"]);
     // down the side: by folder. Tab goes to the side list, the arrow to Folders, Tab on to
     // the folders, and the second row there is the first folder
     for key in ["tab", "down", "tab", "down", "down"] {
@@ -304,4 +313,53 @@ fn what_a_music_source_has_is_in_the_library_beside_the_files() {
     app.step();
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(played(&app)[1].1, "source:shop/c2");
+}
+
+#[test]
+fn a_folder_is_added_from_the_window_where_the_files_are() {
+    let config = scratch("library-add");
+    let music = config.join("Music");
+    tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.command(command::LIBRARY);
+    app.step();
+    app.take_requests();
+    // presses the place left of Play, where the button is when the window offers it
+    let press = |app: &mut App| {
+        let windows = app.windows();
+        let frame = windows
+            .iter()
+            .find(|v| v.id == LIBRARY_WINDOW)
+            .unwrap()
+            .frame;
+        let zoom = app.zoom();
+        let point = (frame.x + frame.w - 290, frame.y + frame.h - 23);
+        app.set_pointer_point(point.0, point.1);
+        app.pointer_down(point.0 / zoom, point.1 / zoom, 1);
+        app.set_pointer_point(point.0, point.1);
+        app.pointer_up(point.0 / zoom, point.1 / zoom);
+        app.take_requests()
+    };
+    // with no music at all the window offers a folder wherever it is looked at
+    assert_eq!(press(&mut app), [Request::Ask(Ask::LibraryFolders)]);
+    app.picked(Ask::LibraryFolders, &[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    // with music, not among all of it: files may be the lesser part of a library
+    assert_eq!(press(&mut app), []);
+    // but under Folders, the second place down the side
+    for key in ["tab", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    assert_eq!(press(&mut app), [Request::Ask(Ask::LibraryFolders)]);
 }
