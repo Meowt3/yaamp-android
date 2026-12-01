@@ -18,7 +18,7 @@ use alpaca_ui::{Canvas, Rect};
 
 use super::art::{Covers, From};
 use super::window::{
-    Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, PLACE,
+    Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, OPEN, PLACE,
 };
 use super::Put;
 use crate::screens::Area;
@@ -199,6 +199,9 @@ impl App {
         let mut window = Window::new(browser, at);
         // the place it was left at, picked again once the sources are known
         window.wanted = self.settings.get(PLACE).map(str::to_string);
+        // the sources whose playlists showed under them
+        let open = self.settings.get(OPEN).unwrap_or_default();
+        window.open = open.lines().map(str::to_string).collect();
         self.library.window = Some(window);
         // a cover as large as the card over the tracks has it: one shows at a time
         self.library.cover = Covers::few(4);
@@ -219,6 +222,9 @@ impl App {
             let place = window.kept_place().to_string();
             self.settings.set(FRAME, Some(&kept));
             self.settings.set(PLACE, Some(&place));
+            let open = window.open.join("\n");
+            let open = Some(open.as_str()).filter(|open| !open.is_empty());
+            self.settings.set(OPEN, open);
         }
     }
 
@@ -231,9 +237,10 @@ impl App {
         let index = self.library.index.take();
         let (mut tracks, mut from) = (Vec::new(), None);
         // what waits for a source to play is let go by anything else that is asked for
+        // rows shown or hidden down the side change nothing of what is to play
         let idle = matches!(
             outcome,
-            Outcome::Nothing | Outcome::Changed | Outcome::Resized
+            Outcome::Nothing | Outcome::Changed | Outcome::Resized | Outcome::Folded(..)
         );
         window.start = outcome == Outcome::PlayAll || (window.start && idle);
         window.add = window.add && idle;
@@ -246,6 +253,8 @@ impl App {
                 Outcome::Sorted(pane) => window.arranged(index, pane),
                 // a track's artist, album or source: the window goes there
                 Outcome::Follow(Pane::Tracks, row, column) => window.led(index, row, column),
+                // a source's playlists show under it, or no more
+                Outcome::Folded(Pane::Side, row) => window.fold(index, row),
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => match window.list_from(index) {
@@ -317,6 +326,13 @@ impl App {
         window.map_or(String::new(), |window| window.place_name().to_string())
     }
 
+    /// What the window says in the place of its tracks while there are none, as it was
+    /// last drawn; empty with tracks, and with no window.
+    pub fn library_note(&self) -> String {
+        let window = self.library.window.as_ref();
+        window.map_or(String::new(), |window| window.browser.note.clone())
+    }
+
     /// What the card over the window's tracks says: the album picked, or the playlist
     /// picked down the side, and more of it in a line. `None` with neither picked.
     pub fn library_head(&self) -> Option<(String, String)> {
@@ -353,7 +369,7 @@ impl App {
         };
         let index = self.library.index.take();
         window.browser.palette = self.palette();
-        window.browser.status = says;
+        (window.browser.status, window.browser.note) = (says, window.note());
         // folders are added where the files are looked at, and while there is nothing
         let files = matches!(window.place(), Place::Folders | Place::Source(FILES));
         let offered = files || !self.library_has_music();
