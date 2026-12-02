@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.View
+import android.content.Intent
+import android.net.Uri
+import nl.mattix.alpaca.state.PlaybackRoot
 import android.widget.RemoteViews
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.skin.Dest
@@ -191,6 +194,7 @@ internal object WidgetSender {
                 placement.logo(settings)
                 placement.menu()
                 placement.windows()
+                placement.blocks(id, manager, settings, height)
                 placement.visualizer(state, settings.mode, visRunning, captured)
                 placement.sliders(snapshot, settings)
                 if (layered) placement.layers(state)
@@ -345,6 +349,125 @@ internal object WidgetSender {
         }
 
         /**
+         * Attaches enabled Yandex Music / Playlist blocks above or below the player according to
+         * [WidgetSettings.blockOrder] whenever the widget is stretched vertically beyond the
+         * player's own height.
+         */
+        fun blocks(
+            widgetId: Int,
+            manager: AppWidgetManager,
+            settings: WidgetSettings,
+            boxHeightPx: Int,
+        ) {
+            views.removeAllViews(R.id.widget_slots_top)
+            views.removeAllViews(R.id.widget_slots_bottom)
+            val minPanelPx = (MIN_PANEL_DP * context.resources.displayMetrics.density).toInt()
+            val extraHeightPx = boxHeightPx - layout.heightPx
+            val active = settings.activeBlocks
+            val extras = active.filter { it != WidgetBlock.PLAYER }
+            if (layout.shaded || extras.isEmpty() || extraHeightPx < minPanelPx) {
+                views.setViewVisibility(R.id.widget_slots_top, View.GONE)
+                views.setViewVisibility(R.id.widget_slots_bottom, View.GONE)
+                return
+            }
+
+            val playerIdx = active.indexOf(WidgetBlock.PLAYER).coerceAtLeast(0)
+            val topBlocks = active.subList(0, playerIdx)
+            val bottomBlocks = active.subList((playerIdx + 1).coerceAtMost(active.size), active.size)
+
+            fun populate(
+                containerId: Int,
+                blocks: List<WidgetBlock>,
+            ) {
+                if (blocks.isEmpty()) {
+                    views.setViewVisibility(containerId, View.GONE)
+                    return
+                }
+                views.setViewVisibility(containerId, View.VISIBLE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    views.setViewLayoutWidth(containerId, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                }
+                val perBlockPx = (extraHeightPx / extras.size).coerceAtLeast(minPanelPx)
+                blocks.forEach { block ->
+                    val child = buildBlockView(widgetId, block, settings, perBlockPx)
+                    views.addView(containerId, child)
+                }
+            }
+
+            populate(R.id.widget_slots_top, topBlocks)
+            populate(R.id.widget_slots_bottom, bottomBlocks)
+
+            if (WidgetBlock.YANDEX in extras) {
+                WidgetTrackCache.ensureLoaded(context, settings.yandexTab)
+                manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_yandex_list)
+            }
+            if (WidgetBlock.PLAYLIST in extras) {
+                manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_playlist_list)
+            }
+        }
+
+        private fun buildBlockView(
+            widgetId: Int,
+            block: WidgetBlock,
+            settings: WidgetSettings,
+            heightPx: Int,
+        ): RemoteViews =
+            when (block) {
+                WidgetBlock.YANDEX -> {
+                    val rv = RemoteViews(context.packageName, R.layout.widget_block_yandex)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        rv.setViewLayoutWidth(R.id.widget_yandex_root, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                        rv.setViewLayoutHeight(R.id.widget_yandex_root, heightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                    }
+                    val tabIds =
+                        listOf(
+                            WidgetYandexTab.MY_WAVE to R.id.widget_yandex_tab_wave,
+                            WidgetYandexTab.LIKED to R.id.widget_yandex_tab_liked,
+                            WidgetYandexTab.CHART to R.id.widget_yandex_tab_chart,
+                        )
+                    tabIds.forEach { (tab, viewId) ->
+                        val active = settings.yandexTab == tab
+                        rv.setTextColor(viewId, if (active) 0xFF4CE0C8.toInt() else 0xFF8A99A8.toInt())
+                        rv.setInt(viewId, "setBackgroundColor", if (active) 0xFF1F2B38.toInt() else 0xFF151A22.toInt())
+                        rv.setOnClickPendingIntent(viewId, WidgetIntents.yandexTab(context, tab))
+                    }
+                    rv.setOnClickPendingIntent(R.id.widget_yandex_refresh, WidgetIntents.yandexRefresh(context))
+                    val svc =
+                        Intent(context, WidgetTrackListService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                            putExtra(WidgetTrackListService.EXTRA_BLOCK, WidgetBlock.YANDEX.name)
+                            data = Uri.parse("yaamp://widget/$widgetId/yandex/${settings.yandexTab.name}")
+                        }
+                    @Suppress("DEPRECATION")
+                    rv.setRemoteAdapter(R.id.widget_yandex_list, svc)
+                    rv.setPendingIntentTemplate(R.id.widget_yandex_list, WidgetIntents.playItemTemplate(context))
+                    rv
+                }
+
+                WidgetBlock.PLAYLIST -> {
+                    val rv = RemoteViews(context.packageName, R.layout.widget_block_playlist)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        rv.setViewLayoutWidth(R.id.widget_playlist_root, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                        rv.setViewLayoutHeight(R.id.widget_playlist_root, heightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                    }
+                    val count = runCatching { PlaybackRoot.backend(context).state.value.queue.size }.getOrDefault(0)
+                    rv.setTextViewText(R.id.widget_playlist_count, "$count TRK")
+                    val svc =
+                        Intent(context, WidgetTrackListService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                            putExtra(WidgetTrackListService.EXTRA_BLOCK, WidgetBlock.PLAYLIST.name)
+                            data = Uri.parse("yaamp://widget/$widgetId/playlist")
+                        }
+                    @Suppress("DEPRECATION")
+                    rv.setRemoteAdapter(R.id.widget_playlist_list, svc)
+                    rv.setPendingIntentTemplate(R.id.widget_playlist_list, WidgetIntents.playItemTemplate(context))
+                    rv
+                }
+
+                WidgetBlock.PLAYER -> RemoteViews(context.packageName, R.layout.widget_track_row)
+            }
+
+        /**
          * The Winamp logo, as the way into the app when the picture itself is not one. The target
          * is larger than the art it covers.
          */
@@ -485,3 +608,5 @@ private const val EQ_PL_H = 12
 private const val EJECT_W = 22
 private const val EJECT_BAND_TOP = 87
 private const val EJECT_BAND_H = 29
+
+private const val MIN_PANEL_DP = 72

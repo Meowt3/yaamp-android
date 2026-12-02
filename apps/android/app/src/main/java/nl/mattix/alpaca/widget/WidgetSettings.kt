@@ -9,6 +9,29 @@ import nl.mattix.alpaca.state.VisMode
 import nl.mattix.andamp.widget.MainWindowWidget
 
 /**
+ * Blocks that can be stacked seamlessly inside the home screen widget when resized vertically.
+ */
+enum class WidgetBlock(
+    val labelRu: String,
+) {
+    PLAYER("Плеер"),
+    YANDEX("Яндекс Музыка"),
+    PLAYLIST("Плейлист"),
+}
+
+/**
+ * Quick tabs shown inside the Yandex Music widget block.
+ */
+enum class WidgetYandexTab(
+    val labelRu: String,
+    val playlistId: String,
+) {
+    MY_WAVE("⚡ Волна", "virtual:my_wave"),
+    LIKED("♥ Лайки", "virtual:liked"),
+    CHART("★ Чарт", "virtual:chart"),
+}
+
+/**
  * How big the player is allowed to be in the cell it was given. A cell is almost never a whole
  * number of players wide, so either the art stops short of the edge or it leaves the whole-pixel
  * grid; the listener chooses. The label and the summary are string resources.
@@ -100,32 +123,73 @@ data class WidgetSettings(
      * widget and sits beside the seek bar.
      */
     val volumeControl: Boolean = false,
+    /** Whether the Yandex Music block is attached when the widget is stretched vertically. */
+    val showYandexBlock: Boolean = true,
+    /** Whether the current Playlist block is attached when the widget is stretched vertically. */
+    val showPlaylistBlock: Boolean = false,
+    /** Vertical order of blocks inside the stretched widget. */
+    val blockOrder: List<WidgetBlock> = DEFAULT_BLOCK_ORDER,
+    /** Active tab inside the Yandex Music widget block. */
+    val yandexTab: WidgetYandexTab = WidgetYandexTab.MY_WAVE,
 ) {
+    /** Enabled blocks in the listener's chosen order (PLAYER is always present). */
+    val activeBlocks: List<WidgetBlock>
+        get() =
+            normalizedOrder(blockOrder).filter { block ->
+                when (block) {
+                    WidgetBlock.PLAYER -> true
+                    WidgetBlock.YANDEX -> showYandexBlock
+                    WidgetBlock.PLAYLIST -> showPlaylistBlock
+                }
+            }
+
     companion object {
+        val DEFAULT_BLOCK_ORDER = listOf(WidgetBlock.PLAYER, WidgetBlock.YANDEX, WidgetBlock.PLAYLIST)
+
         private const val PREFS = "widget"
         private const val KEY_MODE = "settings.vismode"
         private const val KEY_SIZE = "settings.size"
         private const val KEY_LOGO = "settings.openonlogo"
         private const val KEY_VOLUME = "settings.volumecontrol"
         private const val KEY_REFRESH = "settings.refresh"
+        private const val KEY_SHOW_YANDEX = "settings.showyandex"
+        private const val KEY_SHOW_PLAYLIST = "settings.showplaylist"
+        private const val KEY_BLOCK_ORDER = "settings.blockorder"
+        private const val KEY_YANDEX_TAB = "settings.yandextab"
 
         /** The preferences file these live in, which [WidgetSignals.settings] listens to. */
         fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        fun normalizedOrder(raw: List<WidgetBlock>): List<WidgetBlock> {
+            val seen = LinkedHashSet<WidgetBlock>()
+            raw.forEach { seen.add(it) }
+            DEFAULT_BLOCK_ORDER.forEach { seen.add(it) }
+            return seen.toList()
+        }
 
         fun read(context: Context): WidgetSettings {
             val p = prefs(context)
             val stored = p.getString(KEY_REFRESH, null)
             val mode = p.getString(KEY_MODE, null)
+            val rawOrder =
+                p.getString(KEY_BLOCK_ORDER, null)
+                    ?.split(',')
+                    ?.mapNotNull { name -> WidgetBlock.entries.firstOrNull { it.name == name.trim() } }
+                    .orEmpty()
             return WidgetSettings(
                 mode = VisMode.entries.firstOrNull { it.name == mode } ?: VisMode.Analyzer,
-                // an unreadable choice is the default: this is read on a broadcast, where throwing
-                // would stop the widget drawing
                 refresh = WidgetRefresh.entries.firstOrNull { it.name == stored } ?: WidgetRefresh.MEDIUM,
                 size =
                     WidgetSize.entries.firstOrNull { it.name == p.getString(KEY_SIZE, null) }
                         ?: WidgetSize.LARGEST,
                 openOnLogo = p.getBoolean(KEY_LOGO, false),
                 volumeControl = p.getBoolean(KEY_VOLUME, false),
+                showYandexBlock = p.getBoolean(KEY_SHOW_YANDEX, true),
+                showPlaylistBlock = p.getBoolean(KEY_SHOW_PLAYLIST, false),
+                blockOrder = normalizedOrder(rawOrder),
+                yandexTab =
+                    WidgetYandexTab.entries.firstOrNull { it.name == p.getString(KEY_YANDEX_TAB, null) }
+                        ?: WidgetYandexTab.MY_WAVE,
             )
         }
 
@@ -142,6 +206,7 @@ data class WidgetSettings(
             context: Context,
             settings: WidgetSettings,
         ) {
+            val order = normalizedOrder(settings.blockOrder)
             context
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
@@ -150,6 +215,10 @@ data class WidgetSettings(
                 .putString(KEY_SIZE, settings.size.name)
                 .putBoolean(KEY_LOGO, settings.openOnLogo)
                 .putBoolean(KEY_VOLUME, settings.volumeControl)
+                .putBoolean(KEY_SHOW_YANDEX, settings.showYandexBlock)
+                .putBoolean(KEY_SHOW_PLAYLIST, settings.showPlaylistBlock)
+                .putString(KEY_BLOCK_ORDER, order.joinToString(",") { it.name })
+                .putString(KEY_YANDEX_TAB, settings.yandexTab.name)
                 .apply()
         }
     }

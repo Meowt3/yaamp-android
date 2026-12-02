@@ -232,6 +232,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_main_info" />
         </receiver>
+        <service
+            android:name=".widget.WidgetTrackListService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
         <activity
             android:name=".widget.WidgetMenuActivity"
             android:theme="@style/Theme.Alpaca.WidgetMenu"

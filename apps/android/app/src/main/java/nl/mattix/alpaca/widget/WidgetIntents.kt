@@ -19,6 +19,15 @@ internal object WidgetIntents {
     private const val MENU_CODE = 9_000
     private const val WINDOW_CODE_BASE = 9_100
     const val ACTION_SLIDE = "nl.mattix.andamp.widget.SLIDE"
+    const val ACTION_YANDEX_TAB = "nl.mattix.andamp.widget.YANDEX_TAB"
+    const val ACTION_YANDEX_REFRESH = "nl.mattix.andamp.widget.YANDEX_REFRESH"
+    const val ACTION_PLAY_ITEM = "nl.mattix.andamp.widget.PLAY_ITEM"
+    const val EXTRA_BLOCK = "block"
+    const val EXTRA_INDEX = "index"
+    private const val EXTRA_TAB = "tab"
+    private const val TAB_CODE_BASE = 9_200
+    private const val REFRESH_CODE = 9_250
+    private const val PLAY_ITEM_CODE = 9_300
     private const val EXTRA_BUTTON = "button"
     private const val EXTRA_TARGET = "target"
     private const val EXTRA_SLIDER = "slider"
@@ -104,6 +113,50 @@ internal object WidgetIntents {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+
+    fun yandexTab(
+        context: Context,
+        tab: WidgetYandexTab,
+    ): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            TAB_CODE_BASE + tab.ordinal,
+            Intent(context, MainWindowWidget::class.java)
+                .setAction(ACTION_YANDEX_TAB)
+                .putExtra(EXTRA_TAB, tab.name),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    fun yandexRefresh(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REFRESH_CODE,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_YANDEX_REFRESH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    fun playItemTemplate(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            PLAY_ITEM_CODE,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_PLAY_ITEM),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+
+    fun readYandexTab(intent: Intent): WidgetYandexTab? {
+        if (intent.action != ACTION_YANDEX_TAB) return null
+        val name = intent.getStringExtra(EXTRA_TAB) ?: return null
+        return WidgetYandexTab.entries.firstOrNull { it.name == name }
+    }
+
+    fun readPlayItem(intent: Intent): Pair<WidgetBlock, Int>? {
+        if (intent.action != ACTION_PLAY_ITEM) return null
+        val blockName = intent.getStringExtra(EXTRA_BLOCK) ?: return null
+        val block = WidgetBlock.entries.firstOrNull { it.name == blockName } ?: return null
+        val index = intent.getIntExtra(EXTRA_INDEX, -1)
+        if (index < 0) return null
+        return block to index
+    }
 
     /** A press, read back; null when the intent is not one or names nothing real. */
     fun readPress(intent: Intent): Pair<WidgetButton, Boolean>? {

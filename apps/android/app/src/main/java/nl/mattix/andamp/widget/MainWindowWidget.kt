@@ -11,7 +11,10 @@ import nl.mattix.alpaca.widget.WidgetControl
 import nl.mattix.alpaca.widget.WidgetFlash
 import nl.mattix.alpaca.widget.WidgetIntents
 import nl.mattix.alpaca.widget.WidgetSender
+import nl.mattix.alpaca.widget.WidgetBlock
+import nl.mattix.alpaca.widget.WidgetSettings
 import nl.mattix.alpaca.widget.WidgetSlider
+import nl.mattix.alpaca.widget.WidgetTrackCache
 
 /**
  * The main player window, on the home screen.
@@ -75,6 +78,29 @@ class MainWindowWidget : AppWidgetProvider() {
             when (slider) {
                 WidgetSlider.SEEK -> WidgetControl.seekToFraction(fraction)
                 WidgetSlider.VOLUME -> WidgetControl.setVolume(fraction)
+            }
+            holdUntilSent()
+            return
+        }
+        WidgetIntents.readYandexTab(intent)?.let { tab ->
+            val current = WidgetSettings.read(context)
+            WidgetSettings.update(context, current.copy(yandexTab = tab))
+            WidgetTrackCache.ensureLoaded(context, tab)
+            holdUntilSent()
+            return
+        }
+        if (intent.action == WidgetIntents.ACTION_YANDEX_REFRESH) {
+            val tab = WidgetSettings.read(context).yandexTab
+            WidgetTrackCache.ensureLoaded(context, tab, force = true)
+            refresh(context)
+            holdUntilSent()
+            return
+        }
+        WidgetIntents.readPlayItem(intent)?.let { (block, index) ->
+            when (block) {
+                WidgetBlock.YANDEX -> WidgetTrackCache.playYandexTrack(context, WidgetSettings.read(context).yandexTab, index)
+                WidgetBlock.PLAYLIST -> WidgetTrackCache.playPlaylistTrack(context, index)
+                WidgetBlock.PLAYER -> Unit
             }
             holdUntilSent()
             return

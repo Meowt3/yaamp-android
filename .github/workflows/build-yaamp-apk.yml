@@ -1,4 +1,4 @@
-name: Build yaamp-android APK & Release
+name: Build yaamp-android Release APKs
 
 on:
   push:
@@ -12,11 +12,13 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-release:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/android
+    env:
+      RELEASE_TAG: v0.2.0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,24 +42,73 @@ jobs:
         run: |
           "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358"
 
-      - name: Build Debug APK (store=none)
-        run: ./gradlew -Palpaca.store=none assembleDebug
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.APK_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            printf 'storeFile=%s
+keyAlias=apk
+' "$RUNNER_TEMP/release.keystore" > keystore.properties
+            echo "RT_STORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "RT_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v               -keystore "$RUNNER_TEMP/release.keystore"               -storetype PKCS12               -keyalg RSA -keysize 2048 -validity 10000               -alias yaamp               -storepass "yaamp-release-store"               -keypass "yaamp-release-key"               -dname "CN=Yaamp Android, O=Yaamp, C=RU"
+            printf 'storeFile=%s
+keyAlias=yaamp
+' "$RUNNER_TEMP/release.keystore" > keystore.properties
+            echo "RT_STORE_PASSWORD=yaamp-release-store" >> "$GITHUB_ENV"
+            echo "RT_KEY_PASSWORD=yaamp-release-key" >> "$GITHUB_ENV"
+          fi
 
-      - name: Upload yaamp-android Debug APK Artifact
+      - name: Build Signed Release APKs (arm64-v8a, x86_64, universal + Android Auto)
+        run: ./gradlew :app:assembleRelease :androidauto:assembleRelease -Palpaca.store=none -Pyaamp.abiSplits=true
+
+      - name: Package & Verify Signed Release APKs
+        run: |
+          mkdir -p release-apks
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          ls -la app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/*arm64-v8a*release.apk "release-apks/yaamp-android-${RELEASE_TAG}-arm64-v8a-release.apk"
+          cp app/build/outputs/apk/release/*x86_64*release.apk "release-apks/yaamp-android-${RELEASE_TAG}-x86_64-release.apk"
+          cp app/build/outputs/apk/release/*universal*release.apk "release-apks/yaamp-android-${RELEASE_TAG}-universal-release.apk"
+          cp androidauto/build/outputs/apk/release/*release.apk "release-apks/yaamp-auto-${RELEASE_TAG}-release.apk"
+          for apk in release-apks/*.apk; do
+            echo "Verifying $apk ..."
+            "$TOOLS/apksigner" verify "$apk"
+          done
+          ls -lh release-apks/
+
+      - name: Upload Release APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: yaamp-android-debug-apk
-          path: apps/android/app/build/outputs/apk/debug/*.apk
+          name: yaamp-android-${{ env.RELEASE_TAG }}-release-apks
+          path: apps/android/release-apks/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release v0.1.0-alpha
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_FILE=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          cp "$APK_FILE" yaamp-android-v0.1.0-alpha-debug.apk
-          if gh release view v0.1.0-alpha >/dev/null 2>&1; then
-            gh release upload v0.1.0-alpha yaamp-android-v0.1.0-alpha-debug.apk --clobber
+          NOTES="Release ${RELEASE_TAG} of yaamp-android (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
+
+          ### Что нового
+          - Растягиваемый комбинированный виджет с настраиваемыми блоками (Плеер, Яндекс Музыка с вкладками Моя волна / Лайки / Чарт, Плейлист) и выбором их порядка в настройках виджета
+          - Сцепление блока Яндекс Музыки (LibraryWindow) с главным окном, EQ, PL и визуализатором через DockGroup / WindowSnap
+          - Бесконечная «Моя волна» с автоподгрузкой следующих треков (исправлено зависание после 5-го трека)
+          - Официальная иконка Yaamp и полное переименование проекта в yaamp
+          - Подписанные Release-сборки для arm64-v8a, x86_64, universal и Android Auto"
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-apks/*.apk --clobber
+            gh release edit "${RELEASE_TAG}" --title "yaamp-android ${RELEASE_TAG}" --notes "$NOTES" --latest
           else
-            gh release create v0.1.0-alpha yaamp-android-v0.1.0-alpha-debug.apk               --title "yaamp-android v0.1.0-alpha (Andamp + Yandex Music Lossless)"               --notes "Unofficial fork of Andamp (Alpaca) with built-in Yandex Music source, Lossless FLAC (AES-128-CTR encraw), My Wave, and real-time bitrate/kHz readouts on the Winamp 2.8 LCD."
+            gh release create "${RELEASE_TAG}" release-apks/*.apk               --title "yaamp-android ${RELEASE_TAG}"               --notes "$NOTES"               --latest
           fi
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" keystore.properties

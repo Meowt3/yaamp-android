@@ -10,9 +10,20 @@
   plain View. They sit after the image, so they are above it and take their own
   taps.
 -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center">
+
+    <LinearLayout
+        android:id="@+id/widget_slots_top"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
 
     <!--
       The stage: the size of the drawn player, centered by the framework.
@@ -26,7 +37,7 @@
         android:id="@+id/widget_stage"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center">
+        android:layout_gravity="center_horizontal">
 
 
         <ImageView
@@ -175,4 +186,11 @@
 
 
     </FrameLayout>
-</FrameLayout>
+    <LinearLayout
+        android:id="@+id/widget_slots_bottom"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
+</LinearLayout>

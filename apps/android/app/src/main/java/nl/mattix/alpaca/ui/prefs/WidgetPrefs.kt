@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.IconButton
+import nl.mattix.alpaca.widget.WidgetBlock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -148,6 +152,43 @@ fun WidgetRows(prefs: WidgetPrefs) {
             )
         }
 
+        Section("Прикреплённые блоки и порядок")
+        Note("Растяните виджет по вертикали на рабочем столе, чтобы показать прикреплённые блоки без зазоров. Порядок можно менять стрелками.")
+        Group {
+            Toggle(
+                title = "Блок Яндекс Музыки",
+                summary = "Моя волна, Мне нравится и Чарт прямо на виджете",
+                checked = prefs.settings.showYandexBlock,
+                tag = "prefs.widget.block.yandex",
+                onChange = { prefs.onSettings(prefs.settings.copy(showYandexBlock = it)) },
+            )
+            Toggle(
+                title = "Блок Плейлиста",
+                summary = "Текущая очередь воспроизведения со скроллом",
+                checked = prefs.settings.showPlaylistBlock,
+                tag = "prefs.widget.block.playlist",
+                onChange = { prefs.onSettings(prefs.settings.copy(showPlaylistBlock = it)) },
+            )
+            BlockOrderRows(
+                order = WidgetSettings.normalizedOrder(prefs.settings.blockOrder),
+                enabled = { block ->
+                    when (block) {
+                        WidgetBlock.PLAYER -> true
+                        WidgetBlock.YANDEX -> prefs.settings.showYandexBlock
+                        WidgetBlock.PLAYLIST -> prefs.settings.showPlaylistBlock
+                    }
+                },
+                onMove = { fromIndex, toIndex ->
+                    val list = WidgetSettings.normalizedOrder(prefs.settings.blockOrder).toMutableList()
+                    if (fromIndex in list.indices && toIndex in list.indices) {
+                        val item = list.removeAt(fromIndex)
+                        list.add(toIndex, item)
+                        prefs.onSettings(prefs.settings.copy(blockOrder = list))
+                    }
+                },
+            )
+        }
+
         // always shown: the widget can wear another classic skin than the player
         Section(stringResource(R.string.prefs_widget_skin_section))
         Note(stringResource(R.string.prefs_widget_skin_note))
@@ -264,6 +305,49 @@ private fun <T : Enum<T>> Choice(
                     // the names are chosen to fit; the ellipsis covers a bigger font scale or a
                     // longer translation
                     Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockOrderRows(
+    order: List<WidgetBlock>,
+    enabled: (WidgetBlock) -> Boolean,
+    onMove: (from: Int, to: Int) -> Unit,
+) {
+    Column(Modifier.prefsRow().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("Порядок блоков сверху вниз", style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(6.dp))
+        order.forEachIndexed { index, block ->
+            val isOn = enabled(block)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${index + 1}. ${block.labelRu}" + if (!isOn) " (выкл.)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color =
+                        if (isOn) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { onMove(index, index - 1) },
+                    enabled = index > 0,
+                ) {
+                    Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Выше")
+                }
+                IconButton(
+                    onClick = { onMove(index, index + 1) },
+                    enabled = index < order.lastIndex,
+                ) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Ниже")
                 }
             }
         }

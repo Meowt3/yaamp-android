@@ -260,6 +260,17 @@ android {
         }
     }
 
+    if (providers.gradleProperty("yaamp.abiSplits").orNull == "true") {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "x86_64")
+                isUniversalApk = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             // R8 shrinks and renames; proguard-rules.pro says what it may not
