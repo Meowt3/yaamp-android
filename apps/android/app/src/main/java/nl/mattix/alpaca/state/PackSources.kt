@@ -55,7 +55,17 @@ object PackSources {
      * The sources found, as snapshot state, so a pack installed or removed while the app
      * is open updates everything that reads it.
      */
-    var found by mutableStateOf(emptyList<PackSource>())
+    private val builtIn = mutableListOf<ExtraSource>()
+
+    fun registerBuiltIn(source: ExtraSource) {
+        if (builtIn.none { it.source == source.source }) {
+            builtIn.add(source)
+            found = builtIn.toList() + found.filterIsInstance<PackSource>()
+            Snapshot.sendApplyNotifications()
+        }
+    }
+
+    var found by mutableStateOf(emptyList<ExtraSource>())
         private set
 
     /**
@@ -87,14 +97,15 @@ object PackSources {
         val installed = PackFinder.found(here)
         clients.keys.retainAll(installed.toSet())
         installed.forEach { from -> clients.getOrPut(from) { clientFor(here, from) } }
-        val was = found
+        val was = found.filterIsInstance<PackSource>()
         found =
-            installed.mapNotNull { from ->
-                val client = clients[from] ?: return@mapNotNull null
-                val card = client.card() ?: return@mapNotNull null
-                was.firstOrNull { it.packageName == from && it.source.id == card.id }
-                    ?: PackSource(from, client, card)
-            }
+            builtIn.toList() +
+                installed.mapNotNull { from ->
+                    val client = clients[from] ?: return@mapNotNull null
+                    val card = client.card() ?: return@mapNotNull null
+                    was.firstOrNull { it.packageName == from && it.source.id == card.id }
+                        ?: PackSource(from, client, card)
+                }
         // this may run outside a composition (a binder callback, the widget's process), where
         // nothing applies snapshot writes, so observers are notified here
         Snapshot.sendApplyNotifications()
@@ -147,7 +158,7 @@ object PackSources {
         listening?.let { receiver -> runCatching { gone?.unregisterReceiver(receiver) } }
         listening = null
         app = null
-        found = emptyList()
+        found = builtIn.toList()
     }
 
     private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineName("packs"))

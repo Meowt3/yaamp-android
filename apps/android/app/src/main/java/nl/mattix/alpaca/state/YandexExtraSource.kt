@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.state
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import nl.mattix.alpaca.backend.yandexmusic.YandexBrowseSource
+import nl.mattix.alpaca.backend.yandexmusic.YandexMusicBackend
+import nl.mattix.alpaca.backend.yandexmusic.YandexSettingsActivity
+import nl.mattix.alpaca.core.playback.BrowseSource
+import nl.mattix.alpaca.core.playback.PlaybackBackend
+import nl.mattix.alpaca.core.yandexapi.YandexAuthStore
+
+/**
+ * Built-in [ExtraSource] wiring Yandex Music into Andamp's native source lanes,
+ * Media Library, and Preferences > Music sources without modifying the Winamp UI.
+ */
+class YandexExtraSource : ExtraSource {
+    override val source: MusicSource = MusicSource("YANDEX", "Яндекс Музыка")
+
+    override fun signedIn(context: Context): Boolean = YandexAuthStore.get(context).current.isSignedIn
+
+    override fun accountChanges(context: Context): Flow<SourceStanding> =
+        YandexAuthStore.get(context).settings.map { s ->
+            if (s.isSignedIn) SourceStanding.Ready else SourceStanding.SignedOut
+        }
+
+    override fun backend(
+        context: Context,
+        scope: CoroutineScope,
+    ): PlaybackBackend? =
+        if (signedIn(context)) YandexMusicBackend.create(context, scope) else null
+
+    override fun browse(context: Context): BrowseSource? =
+        if (signedIn(context)) YandexBrowseSource(context) else null
+
+    @Composable
+    override fun Warning(signedIn: Boolean): String? =
+        if (signedIn) null else "Войдите в Яндекс ID в настройках источника"
+
+    override fun settings(context: Context): Intent =
+        Intent(context, YandexSettingsActivity::class.java)
+}

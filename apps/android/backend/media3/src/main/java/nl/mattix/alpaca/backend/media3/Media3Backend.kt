@@ -86,7 +86,13 @@ class Media3Backend(
      */
     volumeContext: Context? = null,
 ) : PlaybackBackend {
-    constructor(context: Context, tracks: List<Track>, scope: CoroutineScope, startIndex: Int = 0) : this(
+    constructor(
+        context: Context,
+        tracks: List<Track>,
+        scope: CoroutineScope,
+        startIndex: Int = 0,
+        customMediaSourceFactory: androidx.media3.exoplayer.source.MediaSource.Factory? = null,
+    ) : this(
         context,
         tracks,
         scope,
@@ -95,6 +101,7 @@ class Media3Backend(
         BalanceAudioProcessor(),
         DspAudioProcessor(),
         startIndex,
+        customMediaSourceFactory,
     )
 
     @Suppress("LongParameterList") // one processor per stage of the chain, plus where to start
@@ -107,12 +114,13 @@ class Media3Backend(
         balance: BalanceAudioProcessor,
         dsp: DspAudioProcessor,
         startIndex: Int,
+        customMediaSourceFactory: androidx.media3.exoplayer.source.MediaSource.Factory?,
     ) : this(
         tracks,
         scope,
         ExoPlayer
             .Builder(context, tappingRenderersFactory(context, ring, eq, balance, dsp))
-            .setMediaSourceFactory(streamingSources(context))
+            .setMediaSourceFactory(customMediaSourceFactory ?: streamingSources(context))
             .setAudioAttributes(
                 AudioAttributes
                     .Builder()

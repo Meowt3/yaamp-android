@@ -349,6 +349,7 @@ dependencies {
     // installed
     implementation(project(":core:plugin"))
     implementation(project(":backend:media3"))
+    implementation(project(":backend:yandexmusic"))
     // the contract a companion app lends a surface through; see RemoteWindowService
     implementation(project(":core:remotewindow"))
     // The client end of a pack, and the contract it implements. A source is found on the phone, not

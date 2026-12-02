@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.backend.yandexmusic
+
+import android.content.Context
+import nl.mattix.alpaca.core.model.BrowseCapabilities
+import nl.mattix.alpaca.core.model.LibraryAlbum
+import nl.mattix.alpaca.core.model.LibraryArtist
+import nl.mattix.alpaca.core.model.LibraryPlaylist
+import nl.mattix.alpaca.core.model.Track
+import nl.mattix.alpaca.core.playback.BrowseSource
+import nl.mattix.alpaca.core.playback.SourceUnreachable
+import nl.mattix.alpaca.core.yandexapi.YandexAuthStore
+import nl.mattix.alpaca.core.yandexapi.YandexMusicApi
+import nl.mattix.alpaca.core.yandexapi.YandexTrack
+
+/**
+ * Exposes Yandex Music (My Wave, Chart, Liked Tracks, Playlists, Artists, Albums, Search)
+ * natively inside Andamp's existing Winamp Media Library window.
+ */
+class YandexBrowseSource(context: Context) : BrowseSource {
+    private val store = YandexAuthStore.get(context)
+    private val api = YandexMusicApi(store)
+
+    override val capabilities: BrowseCapabilities =
+        BrowseCapabilities(
+            hasArtists = true,
+            hasAlbums = true,
+            canSearch = true,
+            hasPlaylists = true,
+            hasCatalogue = true,
+        )
+
+    override val available: Boolean get() = store.current.isSignedIn
+
+    override suspend fun artists(): List<LibraryArtist> =
+        wrapNetwork {
+            api.getLikedArtists().map { a ->
+                LibraryArtist(id = a.id, name = a.name, trackCount = a.trackCount)
+            }
+        }
+
+    override suspend fun albums(artistId: String?): List<LibraryAlbum> =
+        wrapNetwork {
+            val raw = if (artistId == null) api.getLikedAlbums() else api.getArtistAlbums(artistId)
+            raw.map { a ->
+                LibraryAlbum(
+                    id = a.id,
+                    title = a.title,
+                    artist = a.artist,
+                    year = a.year,
+                    trackCount = a.trackCount,
+                )
+            }
+        }
+
+    override suspend fun tracks(albumId: String): List<Track> =
+        wrapNetwork {
+            api.getAlbumTracks(albumId).map(::toTrack)
+        }
+
+    override suspend fun playlists(): List<LibraryPlaylist> =
+        wrapNetwork {
+            val virtual =
+                listOf(
+                    LibraryPlaylist(id = PL_MY_WAVE, name = "⚡ Моя волна"),
+                    LibraryPlaylist(id = PL_LIKED, name = "♥ Мне нравится"),
+                    LibraryPlaylist(id = PL_CHART, name = "★ Чарт и Тренды"),
+                )
+            val userLists =
+                api.getUserPlaylists().map { p ->
+                    LibraryPlaylist(id = p.id, name = p.title, trackCount = p.trackCount, owner = p.owner)
+                }
+            virtual + userLists
+        }
+
+    override suspend fun playlistTracks(id: String): List<Track> =
+        wrapNetwork {
+            when {
+                id == PL_MY_WAVE -> {
+                    val batch = api.getRotorTracks("user:onyourwave")
+                    api.sendRotorFeedback("user:onyourwave", batch.batchId, "radioStarted")
+                    batch.tracks.map(::toTrack)
+                }
+
+                id == PL_LIKED -> api.getLikedTracks().map(::toTrack)
+
+                id == PL_CHART -> api.getChartTracks().map(::toTrack)
+
+                id.startsWith("pl:") -> {
+                    val parts = id.split(":")
+                    if (parts.size == 3) {
+                        api.getPlaylistTracks(parts[1].toLong(), parts[2].toLong()).map(::toTrack)
+                    } else {
+                        emptyList()
+                    }
+                }
+
+                else -> emptyList()
+            }
+        }
+
+    override suspend fun search(query: String, limit: Int): List<Track> =
+        wrapNetwork {
+            api.searchTracks(query, limit).map(::toTrack)
+        }
+
+    override suspend fun findArtists(query: String, limit: Int): List<LibraryArtist> =
+        wrapNetwork {
+            api.searchArtists(query, limit).map { a -> LibraryArtist(id = a.id, name = a.name) }
+        }
+
+    private fun toTrack(t: YandexTrack): Track =
+        Track(
+            id = "yandex:${t.id}",
+            artist = t.artist,
+            title = t.title,
+            durationMs = t.durationMs,
+            uri = "yandex:track:${t.id}",
+            artworkUri = t.artworkUri,
+        )
+
+    private inline fun <T> wrapNetwork(block: () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            throw SourceUnreachable(e.message ?: "Yandex Music unreachable", e)
+        }
+
+    companion object {
+        private const val PL_MY_WAVE = "virtual:my_wave"
+        private const val PL_LIKED = "virtual:liked"
+        private const val PL_CHART = "virtual:chart"
+    }
+}

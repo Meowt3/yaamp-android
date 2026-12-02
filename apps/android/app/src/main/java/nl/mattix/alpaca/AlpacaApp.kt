@@ -5,6 +5,7 @@ package nl.mattix.alpaca
 import android.app.Application
 import nl.mattix.alpaca.backend.media3.Media3PlaybackHost
 import nl.mattix.alpaca.state.PackSources
+import nl.mattix.alpaca.state.YandexExtraSource
 import nl.mattix.alpaca.state.PlaybackRoot
 import nl.mattix.alpaca.wal.ClassicBase
 import nl.mattix.alpaca.wal.WalApart
@@ -31,6 +32,7 @@ import kotlin.concurrent.thread
 class AlpacaApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        PackSources.registerBuiltIn(YandexExtraSource())
         PackSources.attach(this)
         ClassicBase.attach(this)
         Media3PlaybackHost.wake = { PlaybackRoot.backend(it) }
