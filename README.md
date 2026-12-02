@@ -1,24 +1,29 @@
-# Alpaca
+<p align="right">
+  <strong>🇬🇧 English</strong> &nbsp;|&nbsp; <a href="README.ru.md">🇷🇺 Русский</a>
+</p>
 
-Winamp's skins as a music player: classic skins (`.wsz`) and modern ones (`.wal`) drawn by the
-[walkit](https://github.com/mattijsf/walkit) engine, with an equalizer and an effect rack.
-Formerly Andamp. The desktop uses walkit 0.10.6 from its git repository, by release tag
-([PLAN.md](PLAN.md#known-about-the-engine) says what the app uses from it).
+# yamp-android
 
-| Folder | What |
-| --- | --- |
-| [`core/`](core) | The shared core, in Rust, as crates with one role each: the app, the player, the effects, the sources, the skin engine's host and the windows the app draws. `core/resources/` is what every app brings: the built-in skins, fonts and effect plug-ins. |
-| [`apps/desktop/`](apps/desktop) | The desktop app for macOS, Windows and Linux: one shell in Rust over the core. |
-| [`apps/mac/`](apps/mac) | What the Mac's app bundle needs besides the shell: `Info.plist` and the icon. |
-| [`apps/android/`](apps/android) | The Android app, in Kotlin, on Google Play's internal testing. Of the core it uses the Media Library's index. |
-| [`apps/web/`](apps/web) | The web app, on the core built for WebAssembly. Not started. |
-| [`tools/`](tools) | The gate and the scripts around it. |
+An independent, unofficial Android fork of **[Andamp / Alpaca](https://github.com/mattijsf/andamp)** integrating **Yandex Music** (including Lossless FLAC playback) through Andamp's native `ExtraSource` / `PlaybackBackend` / `BrowseSource` architecture.
 
-[ENGINEERING.md](ENGINEERING.md) has the commands, the architecture and its rules;
-[PLAN.md](PLAN.md) the order of work and where it stands; [PORTING.md](PORTING.md) what a new
-app on the core has to do.
+## Core Principles
 
-## License
+- **Unmodified Winamp 2.8 UI:** Preserves upstream Andamp's classic `.wsz` / `.wal` skin engine, 10-band equalizer, Lua DSP rack, Milkdrop/AVS visualizers, and Android Auto without altering the player design.
+- **Native Integration:** Connects Yandex Music as a built-in `ExtraSource` lane in `MixedQueueBackend` and inside the native Media Library (`BrowseSource`).
+- **Isolated Settings:** Account sign-in, Lossless quality profiles, My Wave parameters, and offline cache controls live inside **Preferences → Music sources → Yandex Music**.
 
-GNU General Public License, version 3 or later; see [LICENSE](LICENSE). The fonts in
-`core/resources/fonts` have their own licenses beside them.
+## Build
+
+Requires JDK 17, Android SDK 36, NDK `28.2.13676358`, Rust (`aarch64-linux-android`, `x86_64-linux-android`), and `cargo-ndk`.
+
+```bash
+git submodule update --init --recursive
+cd apps/android
+./gradlew -Palpaca.store=none assembleDebug
+```
+
+## Legal & License
+
+- **License:** Distributed under the **[GNU General Public License v3.0 or later](LICENSE)**, matching upstream **[mattijsf/andamp](https://github.com/mattijsf/andamp)**. See `NOTICE.md` for third-party and LGPL (`libprojectM`) notices.
+- **Disclaimer:** This is an independent, unofficial open-source project. It is **not affiliated with, endorsed by, or connected to** Winamp, Nullsoft, Llama Group, or Yandex. All trademarks belong to their respective owners.
+- **No Copyrighted Assets:** No proprietary skins, music files, or private keys are included in this repository. Users must sign in with their own account and comply with applicable service terms.
