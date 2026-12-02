@@ -196,9 +196,18 @@ class LibraryOps(
     var depth: Int by mutableIntStateOf(0)
         private set
 
-    /** A fetch is in flight: the previous rows stay visible and taps are ignored. */
+    /**
+     * A fetch is in flight: the previous rows stay visible and taps on them are ignored. Another
+     * tab can still be picked, which lets the fetch go.
+     */
     var loading: Boolean by mutableStateOf(false)
         private set
+
+    /**
+     * The fetch in flight replaces the page on screen, with a tab's root or with the same page
+     * read again, so that page is no place to keep. A row being opened leaves it one.
+     */
+    private var replacing = false
 
     /** The library cannot be read; the window offers the permission prompt. */
     var needsAccess: Boolean by mutableStateOf(false)
@@ -245,13 +254,16 @@ class LibraryOps(
      * The tab left keeps its place ([Stash]), and a tab with a place kept lands there. The
      * lists and stations this app keeps as files are read again instead, at the root's
      * scroll, because they change without the library being told.
+     *
+     * A tab can be picked while a page is still on its way: that fetch is let go, so a source
+     * that takes long over one tab does not keep the listener from the others.
      */
     fun switchCategory(target: Category) {
-        if (loading) return
         if (target == category && home && target != Category.FIND) return
         val leaving = category
-        // the active tab while deep goes back to its root, so its place is not kept
-        if (target == leaving) stashes.remove(target) else stash(leaving)
+        // the active tab while deep goes back to its root, so its place is not kept; nor is
+        // a page that a fetch is about to replace
+        if (target == leaving || replacing) stashes.remove(leaving) else stash(leaving)
         val kept = stashes.remove(target)
         dropSearch()
         category = target
@@ -899,6 +911,7 @@ class LibraryOps(
                 // the opened page is not a search result, so the search is closed
                 dropSearch()
             },
+            opens = true,
             fetch = fetch,
         )
     }
@@ -925,16 +938,20 @@ class LibraryOps(
      * failed page in place.
      *
      * The page lands scrolled to [scroll] and with [selection], each kept within its rows.
+     * [opens] says the page is a row of the one on screen being opened, which stays a place
+     * to come back to until the new page lands.
      */
     private fun load(
         header: String,
         onLanding: () -> Unit = {},
         scroll: Int = 0,
         selection: Int = -1,
+        opens: Boolean = false,
         fetch: suspend () -> LibraryPage,
     ) {
         val stamp = abandonLoad()
         loading = true
+        replacing = !opens
         loadJob =
             scope.launch {
                 val next =
@@ -961,6 +978,7 @@ class LibraryOps(
         loadJob?.cancel()
         loadJob = null
         loading = false
+        replacing = false
         return ++loads
     }
 
@@ -976,6 +994,7 @@ class LibraryOps(
         chosen = emptySet()
         revision++
         loading = false
+        replacing = false
     }
 
     /** A page swap that is not navigation: search results landing under the field. */
