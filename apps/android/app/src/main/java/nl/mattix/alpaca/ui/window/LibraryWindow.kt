@@ -83,6 +83,15 @@ fun LibraryWindow(
         val screen = windowScreen(scale, s)
         val mainRect = s.windowRects[WindowStore.MAIN]
         val docked = mainRect?.let { IntOffset(it.left, it.bottom) }
+        val libRect = s.windowRects[WindowStore.LIBRARY]
+        LaunchedEffect(mainRect, libRect, s.libraryOffset) {
+            if (mainRect != null && libRect != null && s.libraryOffset != null &&
+                kotlin.math.abs(libRect.left - mainRect.left) <= DockGroup.FLUSH_SLACK &&
+                kotlin.math.abs(libRect.top - mainRect.bottom) <= DockGroup.FLUSH_SLACK
+            ) {
+                s.libraryOffset = null
+            }
+        }
         // the smaller of what fits and what the listener asked for; the ask itself is
         // not overwritten
         val rowH = s.rowHeight.px
