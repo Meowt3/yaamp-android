@@ -152,19 +152,26 @@ fun WidgetRows(prefs: WidgetPrefs) {
             )
         }
 
-        Section("Прикреплённые блоки и порядок")
-        Note("Растяните виджет по вертикали на рабочем столе, чтобы показать прикреплённые блоки без зазоров. Порядок можно менять стрелками.")
+        Section("Прикреплённые окна и порядок")
+        Note("Растяните виджет по вертикали на рабочем столе — нативные окна плеера (в текущем скине) прикрепятся встык без зазоров.")
         Group {
             Toggle(
-                title = "Блок Яндекс Музыки",
-                summary = "Моя волна, Мне нравится и Чарт прямо на виджете",
-                checked = prefs.settings.showYandexBlock,
-                tag = "prefs.widget.block.yandex",
-                onChange = { prefs.onSettings(prefs.settings.copy(showYandexBlock = it)) },
+                title = "Окно Библиотеки (LIBRARY)",
+                summary = "Родное окно LIBRARY с вкладками ARTISTS / ALBUMS / LISTS / RADIO / FIND и Яндекс Музыкой",
+                checked = prefs.settings.showLibraryBlock,
+                tag = "prefs.widget.block.library",
+                onChange = { prefs.onSettings(prefs.settings.copy(showLibraryBlock = it)) },
             )
             Toggle(
-                title = "Блок Плейлиста",
-                summary = "Текущая очередь воспроизведения со скроллом",
+                title = "Окно Эквалайзера (EQ)",
+                summary = "Родное окно эквалайзера текущего скина",
+                checked = prefs.settings.showEqBlock,
+                tag = "prefs.widget.block.eq",
+                onChange = { prefs.onSettings(prefs.settings.copy(showEqBlock = it)) },
+            )
+            Toggle(
+                title = "Окно Плейлиста (PL)",
+                summary = "Родное окно плейлиста с текущей очередью",
                 checked = prefs.settings.showPlaylistBlock,
                 tag = "prefs.widget.block.playlist",
                 onChange = { prefs.onSettings(prefs.settings.copy(showPlaylistBlock = it)) },
@@ -174,8 +181,9 @@ fun WidgetRows(prefs: WidgetPrefs) {
                 enabled = { block ->
                     when (block) {
                         WidgetBlock.PLAYER -> true
-                        WidgetBlock.YANDEX -> prefs.settings.showYandexBlock
+                        WidgetBlock.LIBRARY -> prefs.settings.showLibraryBlock
                         WidgetBlock.PLAYLIST -> prefs.settings.showPlaylistBlock
+                        WidgetBlock.EQ -> prefs.settings.showEqBlock
                     }
                 },
                 onMove = { fromIndex, toIndex ->

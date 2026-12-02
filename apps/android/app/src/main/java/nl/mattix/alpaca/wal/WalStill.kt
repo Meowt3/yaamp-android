@@ -132,7 +132,17 @@ internal class WalStill private constructor(
         val rt = runtime() ?: return null
         rt.classicSwitches = ClassicSwitches(timeRemaining = still.timeRemaining, eqAuto = still.eqAuto, visMode = still.vis)
         // the window shown alone: the main window's EQ and PL buttons light only for an open window
-        if (still.window == EQUALIZER) rt.openWindow(EQUALIZER) else OTHERS.forEach(rt::closeWindow)
+        when (still.window) {
+            EQUALIZER -> {
+                rt.closeWindow(PLAYLIST)
+                rt.openWindow(EQUALIZER)
+            }
+            PLAYLIST -> {
+                rt.closeWindow(EQUALIZER)
+                rt.openWindow(PLAYLIST)
+            }
+            else -> OTHERS.forEach(rt::closeWindow)
+        }
         // as a double click on the title bar switches it, in Winamp
         if (shaded(rt) != still.shaded) {
             rt.doubleTap(TITLE_X, TITLE_Y)
@@ -259,6 +269,8 @@ internal class WalStill private constructor(
 
         /** The equalizer's container. */
         const val EQUALIZER = "equalizer"
+
+        const val PLAYLIST = "pledit"
 
         /** The windows closed while the main window is drawn alone. */
         private val OTHERS = listOf(EQUALIZER, "pledit")

@@ -69,6 +69,8 @@ import nl.mattix.alpaca.ui.window.carryDockedBelow
 import nl.mattix.alpaca.ui.window.GroupDrag
 import nl.mattix.alpaca.ui.window.DockGroup
 import nl.mattix.alpaca.ui.window.windowScreen
+import nl.mattix.alpaca.ui.window.windowScreenIgnoringIme
+import nl.mattix.alpaca.ui.window.WindowBounds
 import nl.mattix.alpaca.widget.WidgetSignals
 import java.util.Locale
 import java.util.WeakHashMap
@@ -220,7 +222,7 @@ internal fun WalLayer(
 ) {
     val surface = parts.surface
     BoxWithConstraints(modifier) {
-        val box = WalPlacement.box(constraints.maxWidth, windowScreen(scale, state), scale)
+        val box = WalPlacement.box(constraints.maxWidth, windowScreenIgnoringIme(scale, state), scale)
         val fit = WalPlacement.fit(box, LocalDensity.current.density, state.sideways, parts.compact)
         val group = remember(surface, state) { GroupDrag() }
         val scaleNow by rememberUpdatedState(scale)
@@ -347,13 +349,73 @@ private fun WalTurn(
                 try {
                     coroutineScope {
                         holdTurn(parts, state, context, fit, ready, dragging) { rect ->
-                            val previous = state.windowRects[WindowStore.MAIN]
-                            if (previous != null && !dragging() && previous.top == rect.top && previous.bottom != rect.bottom) {
-                                state.carryDockedBelow(WindowStore.MAIN, rect.bottom - previous.bottom)
+                            val placedNow = ready()
+                            val skinRects = surface.layout?.classicRects.orEmpty()
+                            if (placedNow != null && skinRects.isNotEmpty()) {
+                                fun toVirtual(r: nl.mattix.walkit.Rect): IntRect =
+                                    IntRect(
+                                        Math.floorDiv((placedNow.stack.left + r.left * placedNow.skinScale).roundToInt(), placedNow.scale),
+                                        Math.floorDiv((placedNow.stack.top + r.top * placedNow.skinScale).roundToInt(), placedNow.scale),
+                                        -Math.floorDiv(-(placedNow.stack.left + r.right * placedNow.skinScale).roundToInt(), placedNow.scale),
+                                        -Math.floorDiv(-(placedNow.stack.top + r.bottom * placedNow.skinScale).roundToInt(), placedNow.scale),
+                                    )
+                                val mapped =
+                                    buildMap<String, IntRect> {
+                                        skinRects["main"]?.let { put(WindowStore.MAIN, toVirtual(it)) }
+                                        skinRects["equalizer"]?.let { put(WindowStore.EQ, toVirtual(it)) }
+                                        skinRects["pledit"]?.let { put(WindowStore.PLAYLIST, toVirtual(it)) }
+                                    }
+                                val prevMain = state.windowRects[WindowStore.MAIN]
+                                val nextMain = mapped[WindowStore.MAIN]
+                                // If MAIN moved inside walkit, carry any docked Compose windows (LIBRARY, MILKDROP, SKINS) along!
+                                if (prevMain != null && nextMain != null && !dragging()) {
+                                    val dx = nextMain.left - prevMain.left
+                                    val dy = nextMain.top - prevMain.top
+                                    if (prevMain.size == nextMain.size && (dx != 0 || dy != 0)) {
+                                        val externalIds = setOf(WindowStore.LIBRARY, WindowStore.MILKDROP, WindowStore.SKINS)
+                                        val carriedExternal =
+                                            DockGroup.of(WindowStore.MAIN, state.windowRects).filter { it in externalIds }
+                                        carriedExternal.forEach { member ->
+                                            val memberRect = state.windowRects[member] ?: return@forEach
+                                            val fromOffset = state.offsetOfWindow(member) ?: return@forEach
+                                            val handle = state.windowHandles[member] ?: 14
+                                            val moved =
+                                                WindowBounds.clamp(
+                                                    IntOffset(fromOffset.x + dx, fromOffset.y + dy),
+                                                    memberRect.size,
+                                                    state.screen(),
+                                                    handle,
+                                                )
+                                            state.placeWindow(member, moved)
+                                        }
+                                    }
+                                }
+                                // If any classic window changed height, shift Compose windows docked below it
+                                mapped.forEach { (id, nextRect) ->
+                                    val prev = state.windowRects[id]
+                                    if (prev != null && !dragging() && prev.top == nextRect.top && prev.bottom != nextRect.bottom) {
+                                        state.carryDockedBelow(id, nextRect.bottom - prev.bottom)
+                                    }
+                                }
+                                val effectiveMain = nextMain ?: rect
+                                state.windowRects[WindowStore.MAIN] = effectiveMain
+                                mapped[WindowStore.EQ]?.let { state.windowRects[WindowStore.EQ] = it }
+                                    ?: state.windowRects.remove(WindowStore.EQ)
+                                mapped[WindowStore.PLAYLIST]?.let { state.windowRects[WindowStore.PLAYLIST] = it }
+                                    ?: state.windowRects.remove(WindowStore.PLAYLIST)
+                                published.rect = effectiveMain
+                                mainRectOwners[state] = published
+                            } else {
+                                val previous = state.windowRects[WindowStore.MAIN]
+                                if (previous != null && !dragging() && previous.top == rect.top && previous.bottom != rect.bottom) {
+                                    state.carryDockedBelow(WindowStore.MAIN, rect.bottom - previous.bottom)
+                                }
+                                state.windowRects[WindowStore.MAIN] = rect
+                                state.windowRects.remove(WindowStore.EQ)
+                                state.windowRects.remove(WindowStore.PLAYLIST)
+                                published.rect = rect
+                                mainRectOwners[state] = published
                             }
-                            state.windowRects[WindowStore.MAIN] = rect
-                            published.rect = rect
-                            mainRectOwners[state] = published
                         }
                     }
                 } finally {
@@ -377,7 +439,11 @@ private fun WalTurn(
         onDispose {
             if (mainRectOwners[state] === published) {
                 mainRectOwners.remove(state)
-                if (state.windowRects[WindowStore.MAIN] == published.rect) state.windowRects.remove(WindowStore.MAIN)
+                if (state.windowRects[WindowStore.MAIN] == published.rect) {
+                    state.windowRects.remove(WindowStore.MAIN)
+                    state.windowRects.remove(WindowStore.EQ)
+                    state.windowRects.remove(WindowStore.PLAYLIST)
+                }
             }
             surface.dismissMenu()
             surface.save()
@@ -414,7 +480,7 @@ private fun CoroutineScope.holdTurn(
     // the rect goes out as the turn is taken; a drawer sliding open moves it once more, when it stops
     launch {
         var first = true
-        snapshotFlow { ready()?.window }.filterNotNull().collectLatest { window ->
+        snapshotFlow { ready()?.window?.let { it to surface.layout?.classicRects } }.filterNotNull().collectLatest { (window, _) ->
             if (!first && surface.layout?.animating == true) stopped(surface)
             first = false
             publish(window)

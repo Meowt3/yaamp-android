@@ -186,6 +186,54 @@ class LibraryOps(
     /** The text an empty list shows, per page. */
     val emptyNote: String get() = page.empty ?: words.get(R.string.library_no_music)
 
+    /**
+     * Appends newly arrived tracks (e.g. from an endless My Wave rotor session) to the open
+     * track-list page when its header matches [headerContains], updating the rows and bottom
+     * status count live without losing scroll or selection.
+     */
+    fun appendTracksIfHeaderMatches(
+        headerContains: String,
+        incoming: List<Track>,
+    ) {
+        if (incoming.isEmpty()) return
+        val current = page
+        val existingTracks = current.tracks ?: return
+        if (!current.header.contains(headerContains, ignoreCase = true)) return
+        val seen = existingTracks.mapTo(HashSet(existingTracks.size + incoming.size)) { it.id }
+        val fresh = incoming.filter { seen.add(it.id) }
+        if (fresh.isEmpty()) return
+        val merged = existingTracks + fresh
+        val newRows =
+            fresh.mapIndexed { offset, track ->
+                val number = existingTracks.size + offset + 1
+                val title = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
+                val sec = (track.durationMs / 1000L).toInt().coerceAtLeast(0)
+                val dur = if (sec > 0) "%d:%02d".format(sec / 60, sec % 60) else ""
+                Row("$number. $title", detail = dur)
+            }
+        val totalSec = merged.sumOf { (it.durationMs / 1000L).coerceAtLeast(0L) }
+        val totalStr = "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+        val updatedStatus = "${words.plural(R.plurals.library_count_tracks, merged.size)} · $totalStr"
+        page =
+            LibraryPage(
+                header = current.header,
+                status = updatedStatus,
+                rows = current.rows + newRows,
+                open = current.open,
+                tracksOf = current.tracksOf,
+                saved = current.saved,
+                savedName = current.savedName,
+                tracks = merged,
+                firstTrack = current.firstTrack,
+                headings = current.headings,
+                readout = current.readout,
+                empty = current.empty,
+                retry = current.retry,
+                incomplete = current.incomplete,
+            )
+        revision++
+    }
+
     /** Whether this page stands for a fetch the source could not answer; a tap retries it. */
     val unreachable: Boolean get() = page.retry != null
 

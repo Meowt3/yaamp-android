@@ -4,6 +4,7 @@ package nl.mattix.alpaca.ui.window
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -54,6 +55,11 @@ internal fun grabbableTop(
 @Composable
 internal fun surfaceBottomInset(density: Density): Int =
     LocalSurfaceScreen.current?.bottom ?: WindowInsets.safeDrawing.getBottom(density)
+
+/** Bottom inset excluding the software keyboard (IME), so opening search never squashes or shifts the player stack. */
+@Composable
+internal fun surfaceNavBottomInset(density: Density): Int =
+    LocalSurfaceScreen.current?.bottom ?: WindowInsets.navigationBars.getBottom(density)
 
 /** How much of the notification shade's gesture strip the window's insets leave below the status bar. */
 @Composable

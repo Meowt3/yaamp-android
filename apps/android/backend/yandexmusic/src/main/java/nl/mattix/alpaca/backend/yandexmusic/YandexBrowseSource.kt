@@ -98,7 +98,7 @@ class YandexBrowseSource(context: Context) : BrowseSource {
                             second.tracks.forEach { t -> combined.putIfAbsent(t.id, YandexRotorSession.toTrack(t)) }
                         }
                     }
-                    combined.values.toList()
+                    combined.values.toList().also { YandexRotorSession.recordMyWaveTracks(it, replace = true) }
                 }
 
                 id == PL_LIKED -> api.getLikedTracks().map(YandexRotorSession::toTrack)

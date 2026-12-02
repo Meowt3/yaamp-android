@@ -714,8 +714,13 @@ internal class WalEngine(
         wantsFrames: Boolean,
     ): WalLayout {
         val laid = fitting.layout(runtime, fit, baseW, size, runtime.drawnSize, windowOpen, wantsFrames)
-        if (!classic) return laid
-        return laid.copy(classicWindows = classicWindowsOf(runtime), pressedSwitches = pressedSwitches(runtime))
+        val rects = if (classic || runtime.presentation.freeWindows) spotsOf(runtime) else emptyMap()
+        if (!classic) return if (rects.isEmpty()) laid else laid.copy(classicRects = rects)
+        return laid.copy(
+            classicWindows = classicWindowsOf(runtime),
+            classicRects = rects,
+            pressedSwitches = pressedSwitches(runtime),
+        )
     }
 
     /** A classic skin's switches as the app last set them or the last frame showed them; engine thread only. */

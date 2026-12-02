@@ -83,6 +83,22 @@ internal fun androidx.compose.foundation.layout.BoxWithConstraintsScope.windowSc
     return screen
 }
 
+/** Same as [windowScreen], but ignores the software keyboard (IME) so opening search does not shift or collapse skin windows. */
+@androidx.compose.runtime.Composable
+internal fun androidx.compose.foundation.layout.BoxWithConstraintsScope.windowScreenIgnoringIme(
+    scale: Int,
+    state: nl.mattix.alpaca.state.WinampState,
+): WindowScreen {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bottomInset = surfaceNavBottomInset(density)
+    return WindowScreen(
+        width = constraints.maxWidth / scale,
+        height = constraints.maxHeight / scale,
+        safeTop = grabbableTop(scale, density),
+        safeBottom = (constraints.maxHeight - bottomInset) / scale,
+    )
+}
+
 /** A window traveling with the dragged one: where it is now, and how tall its handle is. */
 class CarriedWindow(
     val rect: IntRect,

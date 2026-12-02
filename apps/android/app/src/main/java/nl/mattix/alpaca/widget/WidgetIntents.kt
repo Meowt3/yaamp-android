@@ -8,41 +8,39 @@ import android.content.Intent
 import nl.mattix.alpaca.MainActivity
 import nl.mattix.andamp.widget.MainWindowWidget
 
-/**
- * Every intent a widget press can fire, and how a received one is read back. Builder and parser
- * share the names of the extras, so they live in one file.
- */
 internal object WidgetIntents {
     const val ACTION_PRESS = "nl.mattix.andamp.widget.PRESS"
+    const val ACTION_SLIDE = "nl.mattix.andamp.widget.SLIDE"
+    const val ACTION_LIB_TAB = "nl.mattix.andamp.widget.LIB_TAB"
+    const val ACTION_LIB_UP = "nl.mattix.andamp.widget.LIB_UP"
+    const val ACTION_LIB_ROW = "nl.mattix.andamp.widget.LIB_ROW"
+    const val ACTION_LIB_SCROLL = "nl.mattix.andamp.widget.LIB_SCROLL"
+    const val ACTION_LIB_PLAY = "nl.mattix.andamp.widget.LIB_PLAY"
+    const val ACTION_LIB_ADD = "nl.mattix.andamp.widget.LIB_ADD"
+    const val ACTION_PL_ROW = "nl.mattix.andamp.widget.PL_ROW"
 
-    /** Past every slider step and every button ordinal, so it collides with none. */
     private const val MENU_CODE = 9_000
     private const val WINDOW_CODE_BASE = 9_100
-    const val ACTION_SLIDE = "nl.mattix.andamp.widget.SLIDE"
-    const val ACTION_YANDEX_TAB = "nl.mattix.andamp.widget.YANDEX_TAB"
-    const val ACTION_YANDEX_REFRESH = "nl.mattix.andamp.widget.YANDEX_REFRESH"
-    const val ACTION_PLAY_ITEM = "nl.mattix.andamp.widget.PLAY_ITEM"
-    const val EXTRA_BLOCK = "block"
-    const val EXTRA_INDEX = "index"
-    private const val EXTRA_TAB = "tab"
-    private const val TAB_CODE_BASE = 9_200
-    private const val REFRESH_CODE = 9_250
-    private const val PLAY_ITEM_CODE = 9_300
+    private const val LIB_TAB_BASE = 9_200
+    private const val LIB_ROW_BASE = 9_300
+    private const val PL_ROW_BASE = 9_400
+    private const val LIB_UP_CODE = 9_500
+    private const val LIB_SCROLL_UP_CODE = 9_501
+    private const val LIB_SCROLL_DOWN_CODE = 9_502
+    private const val LIB_PLAY_CODE = 9_503
+    private const val LIB_ADD_CODE = 9_504
+
     private const val EXTRA_BUTTON = "button"
     private const val EXTRA_TARGET = "target"
     private const val EXTRA_SLIDER = "slider"
     private const val EXTRA_FRACTION = "fraction"
+    private const val EXTRA_INDEX = "index"
+    private const val EXTRA_DELTA = "delta"
+    private const val EXTRA_VISIBLE = "visible"
 
-    /** Well clear of the transport's request codes, which are its ordinals. */
     private const val SLIDE_CODES = 1_000
     private const val SLIDE_STRIDE = 1_000
 
-    /**
-     * One request code per tap target. They must all be distinct, because two PendingIntents with
-     * the same code and action are one, and FLAG_UPDATE_CURRENT makes the last one placed win. The
-     * fraction scales strictly below the stride, so the two sliders' codes cannot meet;
-     * WidgetDiffTest holds every code apart.
-     */
     fun slideRequestCode(
         slider: WidgetSlider,
         fraction: Float,
@@ -60,8 +58,6 @@ internal object WidgetIntents {
                 .setAction(ACTION_PRESS)
                 .putExtra(EXTRA_BUTTON, button.name)
                 .putExtra(EXTRA_TARGET, target),
-            // the flags' intents differ only in an extra, which does not identify a PendingIntent:
-            // without FLAG_UPDATE_CURRENT a press would set what the first one asked for
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -79,11 +75,6 @@ internal object WidgetIntents {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    /**
-     * The menu behind the player's own top-left button. It is an activity because RemoteViews has
-     * no menu or dialog; the button gets its own invisible target, as the transport and the sliders
-     * do.
-     */
     fun menu(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -100,7 +91,6 @@ internal object WidgetIntents {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    /** Opens the player (or floating overlay) with [windowId] attached and visible. */
     fun openWindow(
         context: Context,
         windowId: String,
@@ -114,51 +104,65 @@ internal object WidgetIntents {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    fun yandexTab(
-        context: Context,
-        tab: WidgetYandexTab,
-    ): PendingIntent =
+    fun libTab(context: Context, index: Int): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            TAB_CODE_BASE + tab.ordinal,
+            LIB_TAB_BASE + index,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_LIB_TAB).putExtra(EXTRA_INDEX, index),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    fun libUp(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            LIB_UP_CODE,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_LIB_UP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    fun libRow(context: Context, index: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            LIB_ROW_BASE + index,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_LIB_ROW).putExtra(EXTRA_INDEX, index),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    fun libScroll(context: Context, delta: Int, visibleRows: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            if (delta < 0) LIB_SCROLL_UP_CODE else LIB_SCROLL_DOWN_CODE,
             Intent(context, MainWindowWidget::class.java)
-                .setAction(ACTION_YANDEX_TAB)
-                .putExtra(EXTRA_TAB, tab.name),
+                .setAction(ACTION_LIB_SCROLL)
+                .putExtra(EXTRA_DELTA, delta)
+                .putExtra(EXTRA_VISIBLE, visibleRows),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    fun yandexRefresh(context: Context): PendingIntent =
+    fun libPlay(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            REFRESH_CODE,
-            Intent(context, MainWindowWidget::class.java).setAction(ACTION_YANDEX_REFRESH),
+            LIB_PLAY_CODE,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_LIB_PLAY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    fun playItemTemplate(context: Context): PendingIntent =
+    fun libAdd(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            PLAY_ITEM_CODE,
-            Intent(context, MainWindowWidget::class.java).setAction(ACTION_PLAY_ITEM),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            LIB_ADD_CODE,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_LIB_ADD),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    fun readYandexTab(intent: Intent): WidgetYandexTab? {
-        if (intent.action != ACTION_YANDEX_TAB) return null
-        val name = intent.getStringExtra(EXTRA_TAB) ?: return null
-        return WidgetYandexTab.entries.firstOrNull { it.name == name }
-    }
+    fun plRow(context: Context, index: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            PL_ROW_BASE + index,
+            Intent(context, MainWindowWidget::class.java).setAction(ACTION_PL_ROW).putExtra(EXTRA_INDEX, index),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
-    fun readPlayItem(intent: Intent): Pair<WidgetBlock, Int>? {
-        if (intent.action != ACTION_PLAY_ITEM) return null
-        val blockName = intent.getStringExtra(EXTRA_BLOCK) ?: return null
-        val block = WidgetBlock.entries.firstOrNull { it.name == blockName } ?: return null
-        val index = intent.getIntExtra(EXTRA_INDEX, -1)
-        if (index < 0) return null
-        return block to index
-    }
-
-    /** A press, read back; null when the intent is not one or names nothing real. */
     fun readPress(intent: Intent): Pair<WidgetButton, Boolean>? {
         if (intent.action != ACTION_PRESS) return null
         val name = intent.getStringExtra(EXTRA_BUTTON) ?: return null
@@ -173,5 +177,16 @@ internal object WidgetIntents {
         if (fraction < 0f) return null
         val slider = runCatching { WidgetSlider.valueOf(name) }.getOrNull() ?: return null
         return slider to fraction
+    }
+
+    fun readIndex(intent: Intent, action: String): Int? {
+        if (intent.action != action) return null
+        val idx = intent.getIntExtra(EXTRA_INDEX, -1)
+        return idx.takeIf { it >= 0 }
+    }
+
+    fun readScroll(intent: Intent): Pair<Int, Int>? {
+        if (intent.action != ACTION_LIB_SCROLL) return null
+        return intent.getIntExtra(EXTRA_DELTA, 0) to intent.getIntExtra(EXTRA_VISIBLE, 5)
     }
 }

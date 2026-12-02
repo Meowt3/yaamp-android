@@ -101,6 +101,8 @@ internal data class WalLayout(
      * the Playlist Editor and Equalizer by it.
      */
     val classicWindows: Map<String, String> = emptyMap(),
+    /** Real skin-pixel rectangles of each open container when windows are laid out apart (classic skins / Windows apart). */
+    val classicRects: Map<String, Rect> = emptyMap(),
     /** A classic skin's switches as a press on the skin last changed them; null before any press, and for a modern skin. */
     val pressedSwitches: WalPressedSwitches? = null,
 )

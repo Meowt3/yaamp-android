@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.backend.yandexmusic.YandexRotorSession
 import nl.mattix.alpaca.skin.BitmapFont
 import nl.mattix.alpaca.skin.GlyphMask
 import nl.mattix.alpaca.skin.PleditStyle
@@ -75,14 +76,25 @@ fun LibraryWindow(
     LaunchedEffect(access.status) {
         if (vm.libraryOps.needsAccess && access.status == LibraryAccess.GRANTED) vm.libraryOps.open()
     }
+    // live-append newly fetched My Wave tracks into the open Library page
+    LaunchedEffect(vm.libraryOps) {
+        YandexRotorSession.myWaveTracks.collect { tracks ->
+            vm.libraryOps.appendTracksIfHeaderMatches("Моя волна", tracks)
+        }
+    }
     val requestNow by rememberUpdatedState(access.request)
     BoxWithConstraints(modifier) {
         // the whole of the app's window, as every window measures it: what the gesture
         // bar and the keyboard take is the screen's safe bottom (safeDrawing includes
         // the IME)
         val screen = windowScreen(scale, s)
-        val mainRect = s.windowRects[WindowStore.MAIN]
-        val docked = mainRect?.let { IntOffset(it.left, it.bottom) }
+        val anchorRect =
+            listOfNotNull(
+                s.windowRects[WindowStore.MAIN],
+                s.windowRects[WindowStore.EQ],
+                s.windowRects[WindowStore.PLAYLIST],
+            ).maxByOrNull { it.bottom }
+        val docked = anchorRect?.let { IntOffset(it.left, it.bottom) }
         // the smaller of what fits and what the listener asked for; the ask itself is
         // not overwritten
         val rowH = s.rowHeight.px

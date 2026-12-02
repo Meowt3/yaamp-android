@@ -7,41 +7,23 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import nl.mattix.alpaca.state.WindowStore
 import nl.mattix.alpaca.widget.WidgetControl
 import nl.mattix.alpaca.widget.WidgetFlash
 import nl.mattix.alpaca.widget.WidgetIntents
 import nl.mattix.alpaca.widget.WidgetSender
-import nl.mattix.alpaca.widget.WidgetBlock
-import nl.mattix.alpaca.widget.WidgetSettings
 import nl.mattix.alpaca.widget.WidgetSlider
 import nl.mattix.alpaca.widget.WidgetTrackCache
 
-/**
- * The main player window, on the home screen.
- *
- * It draws the same window the app draws, in the same skin. A box with room gets the whole
- * 275-by-116 player and a letterbox-shaped one gets windowshade; see [WidgetLayout].
- *
- * Everything it shows comes from [WidgetSnapshot] on disk, so it can draw when the app's process is
- * not running.
- *
- * This class only receives broadcasts. A press goes to [WidgetControl], which hands it to the
- * player's facade and builds a player when none is attached; pictures are sent by [WidgetSender].
- *
- * It keeps the package the app had when it was named Andamp. A launcher holds a placed widget by
- * its provider's class name and removes the widget when that class is gone.
- */
 class MainWindowWidget : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
     ) {
-        // an update broadcast is the launcher asking from scratch, so the whole window is sent
         ids.forEach { WidgetSender.render(context, manager, it, whole = true) }
     }
 
-    /** A resized box may fit a different window or scale, so the whole window is sent. */
     override fun onAppWidgetOptionsChanged(
         context: Context,
         manager: AppWidgetManager,
@@ -55,7 +37,6 @@ class MainWindowWidget : AppWidgetProvider() {
         context: Context,
         ids: IntArray,
     ) {
-        // drops the removed widgets' send-memos, so a recycled id starts from a whole send
         WidgetSender.forget(ids)
     }
 
@@ -82,26 +63,43 @@ class MainWindowWidget : AppWidgetProvider() {
             holdUntilSent()
             return
         }
-        WidgetIntents.readYandexTab(intent)?.let { tab ->
-            val current = WidgetSettings.read(context)
-            WidgetSettings.update(context, current.copy(yandexTab = tab))
-            WidgetTrackCache.ensureLoaded(context, tab)
-            holdUntilSent()
-            return
-        }
-        if (intent.action == WidgetIntents.ACTION_YANDEX_REFRESH) {
-            val tab = WidgetSettings.read(context).yandexTab
-            WidgetTrackCache.ensureLoaded(context, tab, force = true)
-            refresh(context)
-            holdUntilSent()
-            return
-        }
-        WidgetIntents.readPlayItem(intent)?.let { (block, index) ->
-            when (block) {
-                WidgetBlock.YANDEX -> WidgetTrackCache.playYandexTrack(context, WidgetSettings.read(context).yandexTab, index)
-                WidgetBlock.PLAYLIST -> WidgetTrackCache.playPlaylistTrack(context, index)
-                WidgetBlock.PLAYER -> Unit
+        WidgetIntents.readIndex(intent, WidgetIntents.ACTION_LIB_TAB)?.let { tab ->
+            if (tab == 4) {
+                // FIND tab opens native Library in the app directly so keyboard works smoothly
+                WidgetIntents.openWindow(context, WindowStore.LIBRARY).send()
+            } else {
+                WidgetTrackCache.selectTab(context, tab)
             }
+            holdUntilSent()
+            return
+        }
+        if (intent.action == WidgetIntents.ACTION_LIB_UP) {
+            WidgetTrackCache.goUpOrRefresh(context)
+            holdUntilSent()
+            return
+        }
+        WidgetIntents.readIndex(intent, WidgetIntents.ACTION_LIB_ROW)?.let { row ->
+            WidgetTrackCache.tapRow(context, row)
+            holdUntilSent()
+            return
+        }
+        WidgetIntents.readScroll(intent)?.let { (delta, visible) ->
+            WidgetTrackCache.scrollBy(context, delta, visible)
+            holdUntilSent()
+            return
+        }
+        if (intent.action == WidgetIntents.ACTION_LIB_PLAY) {
+            WidgetTrackCache.playAll(context)
+            holdUntilSent()
+            return
+        }
+        if (intent.action == WidgetIntents.ACTION_LIB_ADD) {
+            WidgetTrackCache.addAll(context)
+            holdUntilSent()
+            return
+        }
+        WidgetIntents.readIndex(intent, WidgetIntents.ACTION_PL_ROW)?.let { row ->
+            WidgetTrackCache.tapPlaylistRow(context, row)
             holdUntilSent()
             return
         }
@@ -109,24 +107,14 @@ class MainWindowWidget : AppWidgetProvider() {
         holdUntilSent()
     }
 
-    /**
-     * Keeps the broadcast open until everything it queued has been sent.
-     *
-     * The rendering runs on [WidgetSender]'s executor after onReceive returns, and a process
-     * cold-started by a broadcast may be killed once it does. goAsync marks the work as still
-     * going; the executor runs in order, so a task queued behind the renders finishes the broadcast
-     * when they are done.
-     */
     private fun holdUntilSent() {
         val pending = goAsync()
         WidgetSender.afterQueue { pending.finish() }
     }
 
     companion object {
-        /** Whether any widget is placed. */
         fun hasInstances(context: Context) = WidgetSender.hasInstances(context)
 
-        /** Redraws every placed widget. */
         fun refresh(context: Context) = WidgetSender.refresh(context)
     }
 }

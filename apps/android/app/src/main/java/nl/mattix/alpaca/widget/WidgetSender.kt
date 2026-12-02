@@ -9,9 +9,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.View
-import android.content.Intent
-import android.net.Uri
-import nl.mattix.alpaca.state.PlaybackRoot
 import android.widget.RemoteViews
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.skin.Dest
@@ -68,7 +65,7 @@ internal object WidgetSender {
         pressedWidget: String?,
         settings: WidgetSettings,
         skinId: String,
-    ) = "${snapshot.copy(positionSec = 0, writtenAt = 0, bitrateKbps = null)}|$layout|$pressedWidget|$settings|$skinId"
+    ) = "${snapshot.copy(positionSec = 0, writtenAt = 0, bitrateKbps = null)}|$layout|$pressedWidget|$settings|$skinId|${WidgetTrackCache.revision}"
 
     /**
      * Whether a patch will not do and the window itself has to go: no layers to patch (below API
@@ -194,7 +191,7 @@ internal object WidgetSender {
                 placement.logo(settings)
                 placement.menu()
                 placement.windows()
-                placement.blocks(id, manager, settings, height)
+                placement.blocks(settings, state, height)
                 placement.visualizer(state, settings.mode, visRunning, captured)
                 placement.sliders(snapshot, settings)
                 if (layered) placement.layers(state)
@@ -349,123 +346,125 @@ internal object WidgetSender {
         }
 
         /**
-         * Attaches enabled Yandex Music / Playlist blocks above or below the player according to
-         * [WidgetSettings.blockOrder] whenever the widget is stretched vertically beyond the
-         * player's own height.
+         * Renders enabled native windows (LIBRARY, EQ, PLAYLIST) using the main player's own
+         * skin engine and places them in the static top/bottom slots with transparent tap targets.
          */
         fun blocks(
-            widgetId: Int,
-            manager: AppWidgetManager,
             settings: WidgetSettings,
+            state: nl.mattix.alpaca.state.WinampState,
             boxHeightPx: Int,
         ) {
-            views.removeAllViews(R.id.widget_slots_top)
-            views.removeAllViews(R.id.widget_slots_bottom)
             val minPanelPx = (MIN_PANEL_DP * context.resources.displayMetrics.density).toInt()
             val extraHeightPx = boxHeightPx - layout.heightPx
             val active = settings.activeBlocks
             val extras = active.filter { it != WidgetBlock.PLAYER }
             if (layout.shaded || extras.isEmpty() || extraHeightPx < minPanelPx) {
-                views.setViewVisibility(R.id.widget_slots_top, View.GONE)
-                views.setViewVisibility(R.id.widget_slots_bottom, View.GONE)
+                views.setViewVisibility(R.id.widget_slot_top, View.GONE)
+                views.setViewVisibility(R.id.widget_slot_bot, View.GONE)
                 return
             }
 
+            if (WidgetBlock.LIBRARY in extras) {
+                WidgetTrackCache.ensureInitialized(context)
+            }
+
             val playerIdx = active.indexOf(WidgetBlock.PLAYER).coerceAtLeast(0)
-            val topBlocks = active.subList(0, playerIdx)
-            val bottomBlocks = active.subList((playerIdx + 1).coerceAtMost(active.size), active.size)
+            val topBlock = active.subList(0, playerIdx).firstOrNull()
+            val botBlock = active.subList((playerIdx + 1).coerceAtMost(active.size), active.size).firstOrNull()
+            val slotCount = listOfNotNull(topBlock, botBlock).size.coerceAtLeast(1)
+            val perSlotPx = (extraHeightPx / slotCount).coerceAtLeast(minPanelPx)
 
-            fun populate(
-                containerId: Int,
-                blocks: List<WidgetBlock>,
-            ) {
-                if (blocks.isEmpty()) {
-                    views.setViewVisibility(containerId, View.GONE)
-                    return
-                }
-                views.setViewVisibility(containerId, View.VISIBLE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    views.setViewLayoutWidth(containerId, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-                }
-                val perBlockPx = (extraHeightPx / extras.size).coerceAtLeast(minPanelPx)
-                blocks.forEach { block ->
-                    val child = buildBlockView(widgetId, block, settings, perBlockPx)
-                    views.addView(containerId, child)
-                }
-            }
-
-            populate(R.id.widget_slots_top, topBlocks)
-            populate(R.id.widget_slots_bottom, bottomBlocks)
-
-            if (WidgetBlock.YANDEX in extras) {
-                WidgetTrackCache.ensureLoaded(context, settings.yandexTab)
-                manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_yandex_list)
-            }
-            if (WidgetBlock.PLAYLIST in extras) {
-                manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_playlist_list)
-            }
+            renderSlot(topBlock, TOP_IDS, state, perSlotPx)
+            renderSlot(botBlock, BOT_IDS, state, perSlotPx)
         }
 
-        private fun buildBlockView(
-            widgetId: Int,
-            block: WidgetBlock,
-            settings: WidgetSettings,
+        private fun renderSlot(
+            block: WidgetBlock?,
+            ids: SlotIds,
+            state: nl.mattix.alpaca.state.WinampState,
             heightPx: Int,
-        ): RemoteViews =
-            when (block) {
-                WidgetBlock.YANDEX -> {
-                    val rv = RemoteViews(context.packageName, R.layout.widget_block_yandex)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        rv.setViewLayoutWidth(R.id.widget_yandex_root, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-                        rv.setViewLayoutHeight(R.id.widget_yandex_root, heightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-                    }
-                    val tabIds =
-                        listOf(
-                            WidgetYandexTab.MY_WAVE to R.id.widget_yandex_tab_wave,
-                            WidgetYandexTab.LIKED to R.id.widget_yandex_tab_liked,
-                            WidgetYandexTab.CHART to R.id.widget_yandex_tab_chart,
-                        )
-                    tabIds.forEach { (tab, viewId) ->
-                        val active = settings.yandexTab == tab
-                        rv.setTextColor(viewId, if (active) 0xFF4CE0C8.toInt() else 0xFF8A99A8.toInt())
-                        rv.setInt(viewId, "setBackgroundColor", if (active) 0xFF1F2B38.toInt() else 0xFF151A22.toInt())
-                        rv.setOnClickPendingIntent(viewId, WidgetIntents.yandexTab(context, tab))
-                    }
-                    rv.setOnClickPendingIntent(R.id.widget_yandex_refresh, WidgetIntents.yandexRefresh(context))
-                    val svc =
-                        Intent(context, WidgetTrackListService::class.java).apply {
-                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                            putExtra(WidgetTrackListService.EXTRA_BLOCK, WidgetBlock.YANDEX.name)
-                            data = Uri.parse("yaamp://widget/$widgetId/yandex/${settings.yandexTab.name}")
-                        }
-                    @Suppress("DEPRECATION")
-                    rv.setRemoteAdapter(R.id.widget_yandex_list, svc)
-                    rv.setPendingIntentTemplate(R.id.widget_yandex_list, WidgetIntents.playItemTemplate(context))
-                    rv
-                }
-
-                WidgetBlock.PLAYLIST -> {
-                    val rv = RemoteViews(context.packageName, R.layout.widget_block_playlist)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        rv.setViewLayoutWidth(R.id.widget_playlist_root, layout.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-                        rv.setViewLayoutHeight(R.id.widget_playlist_root, heightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-                    }
-                    val count = runCatching { PlaybackRoot.backend(context).state.value.queue.size }.getOrDefault(0)
-                    rv.setTextViewText(R.id.widget_playlist_count, "$count TRK")
-                    val svc =
-                        Intent(context, WidgetTrackListService::class.java).apply {
-                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                            putExtra(WidgetTrackListService.EXTRA_BLOCK, WidgetBlock.PLAYLIST.name)
-                            data = Uri.parse("yaamp://widget/$widgetId/playlist")
-                        }
-                    @Suppress("DEPRECATION")
-                    rv.setRemoteAdapter(R.id.widget_playlist_list, svc)
-                    rv.setPendingIntentTemplate(R.id.widget_playlist_list, WidgetIntents.playItemTemplate(context))
-                    rv
-                }
-
-                WidgetBlock.PLAYER -> RemoteViews(context.packageName, R.layout.widget_track_row)
+        ) {
+            if (block == null) {
+                views.setViewVisibility(ids.container, View.GONE)
+                return
             }
+            val rendered =
+                when (block) {
+                    WidgetBlock.LIBRARY -> WidgetNativeWindows.renderLibrary(context, layout, heightPx)
+                    WidgetBlock.PLAYLIST -> WidgetNativeWindows.renderPlaylist(context, layout, heightPx)
+                    WidgetBlock.EQ -> WidgetNativeWindows.renderEq(skin, layout, state, at)
+                    WidgetBlock.PLAYER -> null
+                }
+            if (rendered == null) {
+                views.setViewVisibility(ids.container, View.GONE)
+                return
+            }
+            views.setViewVisibility(ids.container, View.VISIBLE)
+            views.setImageViewBitmap(ids.image, rendered.bitmap)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(ids.container, rendered.widthPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutHeight(ids.container, rendered.heightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                place(ids.image, 0, 0, rendered.widthPx, rendered.heightPx)
+            }
+            if (block == WidgetBlock.EQ) {
+                views.setOnClickPendingIntent(ids.image, WidgetIntents.openWindow(context, WindowStore.EQ))
+            } else {
+                views.setOnClickPendingIntent(ids.image, null)
+            }
+
+            // Collapse all tap targets first, then place only the ones this block uses
+            fun collapse(viewId: Int) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    views.setViewLayoutWidth(viewId, 0f, TypedValue.COMPLEX_UNIT_PX)
+                }
+            }
+            ids.tabs.forEach(::collapse)
+            collapse(ids.header)
+            ids.rows.forEach(::collapse)
+            collapse(ids.scrollUp)
+            collapse(ids.scrollDown)
+            collapse(ids.play)
+            collapse(ids.add)
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+
+            rendered.tabRects.forEachIndexed { idx, rect ->
+                val vid = ids.tabs.getOrNull(idx) ?: return@forEachIndexed
+                place(vid, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(vid, WidgetIntents.libTab(context, idx))
+            }
+            rendered.headerRect?.let { rect ->
+                place(ids.header, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(ids.header, WidgetIntents.libUp(context))
+            }
+            rendered.rowRects.forEachIndexed { idx, rect ->
+                val vid = ids.rows.getOrNull(idx) ?: return@forEachIndexed
+                place(vid, rect.x, rect.y, rect.w, rect.h)
+                val pi =
+                    if (block == WidgetBlock.PLAYLIST) {
+                        WidgetIntents.plRow(context, idx)
+                    } else {
+                        WidgetIntents.libRow(context, idx)
+                    }
+                views.setOnClickPendingIntent(vid, pi)
+            }
+            rendered.scrollUpRect?.let { rect ->
+                place(ids.scrollUp, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(ids.scrollUp, WidgetIntents.libScroll(context, -3, rendered.visibleRows))
+            }
+            rendered.scrollDownRect?.let { rect ->
+                place(ids.scrollDown, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(ids.scrollDown, WidgetIntents.libScroll(context, 3, rendered.visibleRows))
+            }
+            rendered.playRect?.let { rect ->
+                place(ids.play, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(ids.play, WidgetIntents.libPlay(context))
+            }
+            rendered.addRect?.let { rect ->
+                place(ids.add, rect.x, rect.y, rect.w, rect.h)
+                views.setOnClickPendingIntent(ids.add, WidgetIntents.libAdd(context))
+            }
+        }
 
         /**
          * The Winamp logo, as the way into the app when the picture itself is not one. The target
@@ -610,3 +609,41 @@ private const val EJECT_BAND_TOP = 87
 private const val EJECT_BAND_H = 29
 
 private const val MIN_PANEL_DP = 72
+
+private class SlotIds(
+    val container: Int,
+    val image: Int,
+    val tabs: IntArray,
+    val header: Int,
+    val rows: IntArray,
+    val scrollUp: Int,
+    val scrollDown: Int,
+    val play: Int,
+    val add: Int,
+)
+
+private val TOP_IDS =
+    SlotIds(
+        container = R.id.widget_slot_top,
+        image = R.id.widget_top_image,
+        tabs = intArrayOf(R.id.widget_top_tab_0, R.id.widget_top_tab_1, R.id.widget_top_tab_2, R.id.widget_top_tab_3, R.id.widget_top_tab_4),
+        header = R.id.widget_top_header,
+        rows = intArrayOf(R.id.widget_top_row_0, R.id.widget_top_row_1, R.id.widget_top_row_2, R.id.widget_top_row_3, R.id.widget_top_row_4, R.id.widget_top_row_5, R.id.widget_top_row_6, R.id.widget_top_row_7, R.id.widget_top_row_8, R.id.widget_top_row_9),
+        scrollUp = R.id.widget_top_scroll_up,
+        scrollDown = R.id.widget_top_scroll_down,
+        play = R.id.widget_top_play,
+        add = R.id.widget_top_add,
+    )
+
+private val BOT_IDS =
+    SlotIds(
+        container = R.id.widget_slot_bot,
+        image = R.id.widget_bot_image,
+        tabs = intArrayOf(R.id.widget_bot_tab_0, R.id.widget_bot_tab_1, R.id.widget_bot_tab_2, R.id.widget_bot_tab_3, R.id.widget_bot_tab_4),
+        header = R.id.widget_bot_header,
+        rows = intArrayOf(R.id.widget_bot_row_0, R.id.widget_bot_row_1, R.id.widget_bot_row_2, R.id.widget_bot_row_3, R.id.widget_bot_row_4, R.id.widget_bot_row_5, R.id.widget_bot_row_6, R.id.widget_bot_row_7, R.id.widget_bot_row_8, R.id.widget_bot_row_9),
+        scrollUp = R.id.widget_bot_scroll_up,
+        scrollDown = R.id.widget_bot_scroll_down,
+        play = R.id.widget_bot_play,
+        add = R.id.widget_bot_add,
+    )

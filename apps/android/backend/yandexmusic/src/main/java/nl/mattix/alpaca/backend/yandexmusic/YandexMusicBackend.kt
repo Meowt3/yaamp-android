@@ -144,6 +144,7 @@ object YandexMusicBackend {
                                     .map(YandexRotorSession::toTrack)
                                     .filter { it.id !in existingIds }
                             if (toAppend.isNotEmpty()) {
+                                YandexRotorSession.recordMyWaveTracks(toAppend, replace = false)
                                 withContext(Dispatchers.Main) {
                                     onEnqueueRotorTracks(toAppend)
                                 }
