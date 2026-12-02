@@ -9,11 +9,13 @@ data class GenWindowSpec(
     val title: String,
     val width: Int,
     val height: Int,
-    val offset: IntOffset,
+    val offset: IntOffset?,
     val onMove: (IntOffset) -> Unit,
     val onClose: () -> Unit,
     /** The store's name for this window, and its key in the stack. */
     val id: String = title.lowercase(),
+    /** Where the window docks until moved; null centers it on screen. */
+    val docked: IntOffset? = null,
     /**
      * Receives the size the resize grip is asking for, unquantized; the caller quantizes it
      * to the window's own step. A window without one has no grip and cannot be resized.

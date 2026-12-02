@@ -8,7 +8,7 @@ enum class YandexQuality(
     val labelRu: String,
 ) {
     LOSSLESS("lossless", "flac-mp4,flac,aac-mp4,aac,he-aac,mp3", "Lossless (FLAC)"),
-    HIGH("nq", "mp3,aac-mp4,aac", "Высокое (320 kbps)"),
+    HIGH("lossless", "mp3,aac-mp4,aac", "Высокое (320 kbps)"),
     BALANCED("nq", "aac-mp4,aac,mp3", "Оптимальное (192 kbps)"),
     EFFICIENT("lq", "he-aac,aac,mp3", "Экономное (64 kbps)"),
 }

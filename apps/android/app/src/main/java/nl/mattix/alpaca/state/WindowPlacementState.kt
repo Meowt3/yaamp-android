@@ -134,7 +134,7 @@ class WindowPlacementState(
                 WindowStore.EQ to window(open = true, shaded = false),
                 WindowStore.MILKDROP to window(open = false, cols = 0),
                 WindowStore.PLAYLIST to window(open = true, shaded = false, cols = 0),
-                WindowStore.LIBRARY to window(offset = IntOffset.Zero, cols = 0),
+                WindowStore.LIBRARY to window(cols = 0),
                 WindowStore.SKINS to window(offset = IntOffset.Zero, cols = 0),
             )
         }

@@ -837,6 +837,39 @@ class Media3Backend(
         }
     }
 
+    /**
+     * Updates a track's stream bitrate and sample rate without calling [Player.replaceMediaItems]
+     * on the active item, so live streams do not re-buffer or clear their readout.
+     */
+    fun patchStreamInfo(
+        trackId: String,
+        bitrateKbps: Int?,
+        sampleRateKhz: Int?,
+    ) {
+        val s = _state.value
+        val idx = s.queue.indexOfFirst { it.id == trackId }
+        if (idx < 0) return
+        val existing = s.queue[idx]
+        val nextBitrate = bitrateKbps?.takeIf { it > 0 } ?: existing.bitrateKbps
+        val nextKhz = existing.sampleRateKhz ?: sampleRateKhz?.takeIf { it > 0 }
+        val updatedTrack = existing.copy(bitrateKbps = nextBitrate, sampleRateKhz = nextKhz)
+        val nextQueue =
+            if (updatedTrack == existing) {
+                s.queue
+            } else {
+                s.queue.toMutableList().apply { set(idx, updatedTrack) }
+            }
+        val isCurrent = idx == s.currentIndex
+        val nextStreamBitrate = if (isCurrent) nextBitrate ?: s.streamBitrateKbps else s.streamBitrateKbps
+        val nextStreamKhz = if (isCurrent) s.streamSampleRateKhz ?: nextKhz else s.streamSampleRateKhz
+        _state.value =
+            s.copy(
+                queue = nextQueue,
+                streamBitrateKbps = nextStreamBitrate,
+                streamSampleRateKhz = nextStreamKhz,
+            )
+    }
+
     override fun setShuffle(enabled: Boolean) {
         player.shuffleModeEnabled = enabled
         _state.value = _state.value.copy(shuffle = enabled)

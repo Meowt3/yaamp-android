@@ -52,7 +52,7 @@ fun GenSkinWindow(
         width = width,
         height = spec.height,
         offset = spec.offset,
-        docked = null,
+        docked = spec.docked,
         onMove = spec.onMove,
         titleH = frame.titleH,
         widgets = allWidgets,

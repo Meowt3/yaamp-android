@@ -27,27 +27,23 @@ object YandexMusicBackend {
     ): PlaybackBackend {
         val store = YandexAuthStore.get(context)
         val api = YandexMusicApi(store)
-        var backendRef: PlaybackBackend? = null
+        var backendRef: Media3Backend? = null
 
         val dataSourceFactory =
             YandexAesCtrDataSource.Factory(context, api, store) { trackId, info ->
                 val targetId = "yandex:$trackId"
                 scope.launch(Dispatchers.Main) {
                     val backend = backendRef ?: return@launch
-                    val existing = backend.state.value.queue.firstOrNull { it.id == targetId } ?: return@launch
                     val fallbackKhz =
                         when {
                             info.codec.contains("flac", ignoreCase = true) -> 48
                             info.bitrateKbps <= 64 -> 22
                             else -> 44
                         }
-                    backend.patchTracks(
-                        listOf(
-                            existing.copy(
-                                bitrateKbps = info.bitrateKbps.takeIf { it > 0 } ?: existing.bitrateKbps,
-                                sampleRateKhz = existing.sampleRateKhz ?: fallbackKhz,
-                            ),
-                        ),
+                    backend.patchStreamInfo(
+                        trackId = targetId,
+                        bitrateKbps = info.bitrateKbps.takeIf { it > 0 },
+                        sampleRateKhz = fallbackKhz,
                     )
                 }
             }

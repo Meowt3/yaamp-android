@@ -2,6 +2,7 @@
 
 package nl.mattix.alpaca.core.yandexapi
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -68,14 +69,27 @@ class YandexMusicApi(
             val dl = info?.optJSONObject("result")?.optJSONObject("downloadInfo")
             if (dl != null && dl.optString("url").isNotBlank()) {
                 val codec = dl.optString("codec", "flac")
+                val rawBitrate = dl.optInt("bitrate", 0)
+                val bitrateKbps =
+                    when {
+                        rawBitrate > 10_000 -> rawBitrate / 1000
+                        rawBitrate > 0 -> rawBitrate
+                        codec.contains("flac", ignoreCase = true) -> 1411
+                        quality == YandexQuality.EFFICIENT -> 64
+                        quality == YandexQuality.BALANCED -> 192
+                        else -> 320
+                    }
+                val transport = dl.optString("transport", "raw")
+                Log.d("YandexMusicApi", "getFileInfo track=$trackId quality=${quality.apiQuality} codec=$codec bitrate=$bitrateKbps (raw=$rawBitrate) transport=$transport")
                 return@withContext YandexStreamInfo(
                     url = dl.getString("url"),
                     codec = codec,
-                    bitrateKbps = dl.optInt("bitrate", if (codec.contains("flac")) 1411 else 320),
-                    transport = dl.optString("transport", "raw"),
+                    bitrateKbps = bitrateKbps,
+                    transport = transport,
                     keyHex = dl.optString("key").takeIf { it.isNotBlank() },
                 )
             }
+            Log.d("YandexMusicApi", "getFileInfo fallback to legacy track=$trackId quality=${quality.apiQuality}")
             // Fallback to legacy download-info (MP3 320 / AAC)
             getLegacyDownloadInfo(trackId)
         }

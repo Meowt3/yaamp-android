@@ -382,7 +382,7 @@ class WinampState {
     // the media library window
     var libraryOpen by mutableStateOf(false)
     var libraryScroll by mutableIntStateOf(0)
-    var libraryOffset: androidx.compose.ui.unit.IntOffset by (placementOf(WindowStore.LIBRARY)::offset).orDefault(IntOffset.Zero)
+    var libraryOffset: androidx.compose.ui.unit.IntOffset? by placementOf(WindowStore.LIBRARY)::offset
 
     /**
      * How many rows the library shows; null until it is resized, which opens it at
