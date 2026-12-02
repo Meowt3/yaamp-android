@@ -79,7 +79,7 @@ object PackMarks {
         context: Context,
         source: MusicSource,
         name: String,
-    ): SourceMark? = PackSources.found.firstOrNull { it.source == source }?.let { of(context, it.packageName, name) }
+    ): SourceMark? = PackSources.found.filterIsInstance<PackSource>().firstOrNull { it.source == source }?.let { of(context, it.packageName, name) }
 
     /** The app [packageName] was installed, updated or removed: its mark is read again when next asked. */
     fun forget(packageName: String) {

@@ -26,7 +26,7 @@ class YandexExtraSource : ExtraSource {
 
     override fun accountChanges(context: Context): Flow<SourceStanding> =
         YandexAuthStore.get(context).settings.map { s ->
-            if (s.isSignedIn) SourceStanding.Ready else SourceStanding.SignedOut
+            if (s.isSignedIn) SourceStanding.READY else SourceStanding.SIGNED_OUT
         }
 
     override fun backend(

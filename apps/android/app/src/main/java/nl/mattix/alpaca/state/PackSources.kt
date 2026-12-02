@@ -184,7 +184,7 @@ object PackSources {
                     val changed = about?.data?.schemeSpecificPart
                     // an update can bring another mark, and other folders and genres
                     changed?.let(PackMarks::forget)
-                    found.firstOrNull { it.packageName == changed }?.let { Libraries.forget(it.source) }
+                    found.filterIsInstance<PackSource>().firstOrNull { it.packageName == changed }?.let { Libraries.forget(it.source) }
                     look()
                 }
             }

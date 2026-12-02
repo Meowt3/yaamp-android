@@ -34,7 +34,7 @@ object Libraries {
             held.getOrPut(source) {
                 val pack = PackSources.found.firstOrNull { it.source == source }
                 val browse = pack?.browse(app)
-                val offered = pack?.groupsOffered(app) ?: GroupsOffered.NONE
+                val offered = (pack as? PackSource)?.groupsOffered(app) ?: GroupsOffered.NONE
                 when {
                     browse == null -> {
                         phone(app)
