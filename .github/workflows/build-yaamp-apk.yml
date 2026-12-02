@@ -50,16 +50,19 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            printf 'storeFile=%s
-keyAlias=apk
-' "$RUNNER_TEMP/release.keystore" > keystore.properties
+            printf 'storeFile=%s\nkeyAlias=apk\n' "$RUNNER_TEMP/release.keystore" > keystore.properties
             echo "RT_STORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
             echo "RT_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
           else
-            keytool -genkeypair -v               -keystore "$RUNNER_TEMP/release.keystore"               -storetype PKCS12               -keyalg RSA -keysize 2048 -validity 10000               -alias yaamp               -storepass "yaamp-release-store"               -keypass "yaamp-release-key"               -dname "CN=Yaamp Android, O=Yaamp, C=RU"
-            printf 'storeFile=%s
-keyAlias=yaamp
-' "$RUNNER_TEMP/release.keystore" > keystore.properties
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/release.keystore" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias yaamp \
+              -storepass "yaamp-release-store" \
+              -keypass "yaamp-release-key" \
+              -dname "CN=Yaamp Android, O=Yaamp, C=RU"
+            printf 'storeFile=%s\nkeyAlias=yaamp\n' "$RUNNER_TEMP/release.keystore" > keystore.properties
             echo "RT_STORE_PASSWORD=yaamp-release-store" >> "$GITHUB_ENV"
             echo "RT_KEY_PASSWORD=yaamp-release-key" >> "$GITHUB_ENV"
           fi
@@ -93,22 +96,26 @@ keyAlias=yaamp
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Release ${RELEASE_TAG} of yaamp-android (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
+          cat <<'NOTES_EOF' > release-notes.md
+          Release v0.2.0 of **yaamp-android** (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
 
           ### Что нового
-          - Растягиваемый комбинированный виджет с настраиваемыми блоками (Плеер, Яндекс Музыка с вкладками Моя волна / Лайки / Чарт, Плейлист) и выбором их порядка в настройках виджета
-          - Сцепление блока Яндекс Музыки (LibraryWindow) с главным окном, EQ, PL и визуализатором через DockGroup / WindowSnap
-          - Бесконечная «Моя волна» с автоподгрузкой следующих треков (исправлено зависание после 5-го трека)
-          - Официальная иконка Yaamp и полное переименование проекта в yaamp
-          - Подписанные Release-сборки для arm64-v8a, x86_64, universal и Android Auto"
-
+          - **Растягиваемый комбинированный виджет** с настраиваемыми блоками (Плеер, Яндекс Музыка с вкладками Моя волна / Лайки / Чарт, Плейлист) и выбором их порядка в настройках виджета
+          - **Сцепление блока Яндекс Музыки (`LibraryWindow`)** с главным окном, EQ, PL и визуализатором через `DockGroup` / `WindowSnap` / `carryDockedBelow`
+          - **Бесконечная «Моя волна»** с автоподгрузкой следующих треков (исправлено зависание после 5-го трека)
+          - **Официальная иконка Yaamp** и полное переименование проекта в `yaamp`
+          - **Подписанные Release-сборки** для `arm64-v8a`, `x86_64`, `universal` и Android Auto
+          NOTES_EOF
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-apks/*.apk --clobber
-            gh release edit "${RELEASE_TAG}" --title "yaamp-android ${RELEASE_TAG}" --notes "$NOTES" --latest
+            gh release edit "${RELEASE_TAG}" --title "yaamp-android ${RELEASE_TAG}" --notes-file release-notes.md --latest
           else
-            gh release create "${RELEASE_TAG}" release-apks/*.apk               --title "yaamp-android ${RELEASE_TAG}"               --notes "$NOTES"               --latest
+            gh release create "${RELEASE_TAG}" release-apks/*.apk \
+              --title "yaamp-android ${RELEASE_TAG}" \
+              --notes-file release-notes.md \
+              --latest
           fi
 
       - name: Cleanup Keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.keystore" keystore.properties
+        run: rm -f "$RUNNER_TEMP/release.keystore" keystore.properties release-notes.md
