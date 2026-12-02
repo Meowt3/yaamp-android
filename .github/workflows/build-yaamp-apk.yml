@@ -59,11 +59,11 @@ jobs:
               -storetype PKCS12 \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -alias yaamp \
-              -storepass "yaamp-release-store" \
+              -storepass "yaamp-release-key" \
               -keypass "yaamp-release-key" \
               -dname "CN=Yaamp Android, O=Yaamp, C=RU"
             printf 'storeFile=%s\nkeyAlias=yaamp\n' "$RUNNER_TEMP/release.keystore" > keystore.properties
-            echo "RT_STORE_PASSWORD=yaamp-release-store" >> "$GITHUB_ENV"
+            echo "RT_STORE_PASSWORD=yaamp-release-key" >> "$GITHUB_ENV"
             echo "RT_KEY_PASSWORD=yaamp-release-key" >> "$GITHUB_ENV"
           fi
 
