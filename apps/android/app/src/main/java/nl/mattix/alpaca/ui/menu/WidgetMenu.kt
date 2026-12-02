@@ -49,6 +49,23 @@ fun widgetMenu(
             // the widget's own entries, at the top
             AmpMenuItem.Action(vm.words.get(R.string.menu_widget_settings), onClick = onWidgetSettings),
             AmpMenuItem.Action(vm.words.get(R.string.menu_open_alpaca)) { onOpen(null) },
+            AmpMenuItem.Submenu(
+                "Прикрепить окна",
+                listOf(
+                    AmpMenuItem.Action("Яндекс Музыка / Библиотека", checked = vm.state.libraryOpen) {
+                        vm.state.setWindowOpen(WindowStore.LIBRARY, true) { vm.libraryOps.open() }
+                        onOpen(null)
+                    },
+                    AmpMenuItem.Action(vm.words.get(R.string.menu_playlist_editor), checked = vm.state.plVisible) {
+                        vm.state.setWindowOpen(WindowStore.PLAYLIST, !vm.state.plVisible) { vm.state.plVisible = it }
+                        onOpen(null)
+                    },
+                    AmpMenuItem.Action(vm.words.get(R.string.menu_equalizer), checked = vm.state.eqVisible) {
+                        vm.state.setWindowOpen(WindowStore.EQ, !vm.state.eqVisible) { vm.state.eqVisible = it }
+                        onOpen(null)
+                    },
+                ),
+            ),
             AmpMenuItem.Divider,
         ) + app.items.map { it.forTheWidget() },
         // there is no button to anchor to: a widget does not learn where the finger landed

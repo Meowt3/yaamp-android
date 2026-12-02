@@ -2,7 +2,6 @@
 
 package nl.mattix.alpaca.ui.window
 
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember

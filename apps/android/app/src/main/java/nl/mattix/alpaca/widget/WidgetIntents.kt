@@ -17,6 +17,7 @@ internal object WidgetIntents {
 
     /** Past every slider step and every button ordinal, so it collides with none. */
     private const val MENU_CODE = 9_000
+    private const val WINDOW_CODE_BASE = 9_100
     const val ACTION_SLIDE = "nl.mattix.andamp.widget.SLIDE"
     private const val EXTRA_BUTTON = "button"
     private const val EXTRA_TARGET = "target"
@@ -87,6 +88,20 @@ internal object WidgetIntents {
             context,
             0,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /** Opens the player (or floating overlay) with [windowId] attached and visible. */
+    fun openWindow(
+        context: Context,
+        windowId: String,
+    ): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            WINDOW_CODE_BASE + (windowId.hashCode() and 0xFF),
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.OPEN_WINDOW, windowId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

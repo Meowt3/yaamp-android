@@ -20,12 +20,6 @@ data class YandexSettings(
     val hasPlus: Boolean = false,
     val wifiQuality: YandexQuality = YandexQuality.LOSSLESS,
     val mobileQuality: YandexQuality = YandexQuality.HIGH,
-    val waveMood: String = "all",
-    val waveDiversity: String = "default",
-    val waveLanguage: String = "any",
-    val normalizeR128: Boolean = true,
-    val podcastSpeed: Float = 1.0f,
-    val cacheLimitMb: Int = 2048,
 ) {
     val isSignedIn: Boolean get() = token.isNotBlank()
 }
@@ -37,7 +31,6 @@ data class YandexTrack(
     val album: String,
     val durationMs: Long,
     val artworkUri: String? = null,
-    val isPodcast: Boolean = false,
 )
 
 data class YandexArtist(

@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import nl.mattix.alpaca.state.AppViewModels
 import nl.mattix.alpaca.state.WinampViewModel
+import nl.mattix.alpaca.state.WindowStore
 import nl.mattix.alpaca.state.overlay.OverlayCoordinator
 import nl.mattix.alpaca.ui.WinampScreen
 import nl.mattix.alpaca.ui.online.SkinThumbnails
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
         // With the floating player enabled, launching and tapping the media notification put the
         // floating one on screen and leave no activity behind. What needs an activity (a file
         // picker, Preferences, the museum) asks for one with SHOW_THE_APP.
+        if (savedInstanceState == null) openRequestedWindow(intent)
         if (savedInstanceState == null && !intent.wantsTheApp() && player.overlayOps.gate.wanted) {
             player.overlayOps.recheck()
             if (player.overlayOps.gate.permitted) {
@@ -95,7 +97,25 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openRequestedWindow(intent)
         goWhereAsked(intent)
+    }
+
+    /** Opens and attaches a specific window requested from the home screen widget. */
+    private fun openRequestedWindow(intent: android.content.Intent) {
+        val windowId = intent.getStringExtra(OPEN_WINDOW) ?: return
+        intent.removeExtra(OPEN_WINDOW)
+        when (windowId) {
+            WindowStore.EQ -> {
+                player.state.setWindowOpen(WindowStore.EQ, true) { player.state.eqVisible = true }
+            }
+            WindowStore.PLAYLIST -> {
+                player.state.setWindowOpen(WindowStore.PLAYLIST, true) { player.state.plVisible = true }
+            }
+            WindowStore.LIBRARY -> {
+                player.state.setWindowOpen(WindowStore.LIBRARY, true) { player.libraryOps.open() }
+            }
+        }
     }
 
     /**
@@ -198,6 +218,9 @@ class MainActivity : ComponentActivity() {
 
         /** The page of that screen, where it has pages. */
         const val GO_TO_PAGE = "nl.mattix.andamp.go_to_page"
+
+        /** A window id to open and attach when launched from the home screen widget. */
+        const val OPEN_WINDOW = "nl.mattix.andamp.open_window"
     }
 }
 

@@ -3,6 +3,7 @@
 package nl.mattix.alpaca.core.yandexapi
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -21,20 +22,20 @@ import java.util.concurrent.TimeUnit
  */
 class YandexMusicApi(
     private val store: YandexAuthStore,
-    private val http: OkHttpClient =
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build(),
+    private val http: OkHttpClient = sharedHttp,
 ) {
-    suspend fun getAccountStatus(): YandexAccountStatus =
+    suspend fun getAccountStatus(tokenOverride: String? = null): YandexAccountStatus =
         withContext(Dispatchers.IO) {
-            val root = getJson("$API_BASE/account/status")
+            val token = (tokenOverride ?: store.current.token).trim()
+            if (token.isBlank()) throw IOException("Токен Яндекс Музыки не задан")
+            val root = getJson("$API_BASE/account/status", tokenOverride = token)
             val result = root.optJSONObject("result") ?: JSONObject()
             val account = result.optJSONObject("account") ?: JSONObject()
             val plus = result.optJSONObject("plus") ?: JSONObject()
+            val uid = account.optLong("uid", 0L)
+            if (uid <= 0L) throw IOException("Неверный токен Яндекс Музыки")
             YandexAccountStatus(
-                uid = account.optLong("uid", 0L),
+                uid = uid,
                 login = account.optString("login", ""),
                 hasPlus = plus.optBoolean("hasPlus", false),
             )
@@ -65,7 +66,14 @@ class YandexMusicApi(
                     .addQueryParameter("sign", sign)
                     .build()
 
-            val info = runCatching { getJson(url.toString()) }.getOrNull()
+            val info =
+                try {
+                    getJson(url.toString())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             val dl = info?.optJSONObject("result")?.optJSONObject("downloadInfo")
             if (dl != null && dl.optString("url").isNotBlank()) {
                 val codec = dl.optString("codec", "flac")
@@ -80,7 +88,7 @@ class YandexMusicApi(
                         else -> 320
                     }
                 val transport = dl.optString("transport", "raw")
-                Log.d("YandexMusicApi", "getFileInfo track=$trackId quality=${quality.apiQuality} codec=$codec bitrate=$bitrateKbps (raw=$rawBitrate) transport=$transport")
+                Log.d(TAG, "getFileInfo track=$trackId quality=${quality.apiQuality} codec=$codec bitrate=$bitrateKbps (raw=$rawBitrate) transport=$transport")
                 return@withContext YandexStreamInfo(
                     url = dl.getString("url"),
                     codec = codec,
@@ -89,8 +97,7 @@ class YandexMusicApi(
                     keyHex = dl.optString("key").takeIf { it.isNotBlank() },
                 )
             }
-            Log.d("YandexMusicApi", "getFileInfo fallback to legacy track=$trackId quality=${quality.apiQuality}")
-            // Fallback to legacy download-info (MP3 320 / AAC)
+            Log.d(TAG, "getFileInfo fallback to legacy track=$trackId quality=${quality.apiQuality}")
             getLegacyDownloadInfo(trackId)
         }
 
@@ -119,7 +126,7 @@ class YandexMusicApi(
         return YandexStreamInfo(
             url = directUrl,
             codec = chosen.optString("codec", "mp3"),
-            bitrateKbps = bestBr.coerceAtLeast(192),
+            bitrateKbps = if (bestBr > 0) bestBr else 192,
             transport = "raw",
             keyHex = null,
         )
@@ -175,9 +182,17 @@ class YandexMusicApi(
             }
         }
 
-    suspend fun getRotorTracks(stationId: String = "user:onyourwave"): YandexRotorBatch =
+    suspend fun getRotorTracks(
+        stationId: String = "user:onyourwave",
+        queue: String? = null,
+    ): YandexRotorBatch =
         withContext(Dispatchers.IO) {
-            val root = getJson("$API_BASE/rotor/station/$stationId/tracks")
+            val url =
+                "$API_BASE/rotor/station/$stationId/tracks".toHttpUrl().newBuilder()
+                    .addQueryParameter("settings2", "true")
+                    .apply { if (!queue.isNullOrBlank()) addQueryParameter("queue", queue) }
+                    .build()
+            val root = getJson(url.toString())
             val result = root.optJSONObject("result") ?: JSONObject()
             val batchId = result.optString("batchId", "")
             val seq = result.optJSONArray("sequence") ?: JSONArray()
@@ -209,7 +224,13 @@ class YandexMusicApi(
             "$API_BASE/rotor/station/$stationId/feedback".toHttpUrl().newBuilder()
                 .apply { if (batchId.isNotBlank()) addQueryParameter("batch-id", batchId) }
                 .build()
-        runCatching { postJson(url.toString(), json) }
+        try {
+            postJson(url.toString(), json)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "sendRotorFeedback($type) failed: ${e.message}")
+        }
     }
 
     suspend fun getChartTracks(): List<YandexTrack> =
@@ -233,9 +254,11 @@ class YandexMusicApi(
             buildList {
                 for (i in 0 until arr.length()) {
                     val a = arr.getJSONObject(i)
+                    val id = a.optString("id")
+                    if (id.isBlank()) continue
                     add(
                         YandexArtist(
-                            id = a.optString("id"),
+                            id = id,
                             name = a.optString("name", "Неизвестный"),
                             trackCount = a.optJSONObject("counts")?.optInt("tracks"),
                         ),
@@ -314,7 +337,10 @@ class YandexMusicApi(
             buildList {
                 for (i in 0 until minOf(arr.length(), limit)) {
                     val a = arr.getJSONObject(i)
-                    add(YandexArtist(id = a.optString("id"), name = a.optString("name", "")))
+                    val id = a.optString("id")
+                    if (id.isNotBlank()) {
+                        add(YandexArtist(id = id, name = a.optString("name", "")))
+                    }
                 }
             }
         }
@@ -341,8 +367,8 @@ class YandexMusicApi(
         return status.uid
     }
 
-    private fun authorizedRequest(url: String): Request.Builder {
-        val token = store.current.token
+    private fun authorizedRequest(url: String, tokenOverride: String? = null): Request.Builder {
+        val token = tokenOverride ?: store.current.token
         return Request.Builder()
             .url(url)
             .header("Authorization", "OAuth $token")
@@ -350,8 +376,8 @@ class YandexMusicApi(
             .header("Accept-Language", "ru")
     }
 
-    private fun getJson(url: String): JSONObject {
-        val req = authorizedRequest(url).get().build()
+    private fun getJson(url: String, tokenOverride: String? = null): JSONObject {
+        val req = authorizedRequest(url, tokenOverride).get().build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $url")
             return JSONObject(resp.body?.string().orEmpty())
@@ -391,7 +417,6 @@ class YandexMusicApi(
             }.joinToString(", ").ifBlank { "Неизвестный" }
         val albumObj = obj.optJSONArray("albums")?.optJSONObject(0)
         val cover = obj.optString("coverUri").takeIf { it.isNotBlank() }?.let { "https://${it.replace("%%", "400x400")}" }
-        val type = obj.optString("type", "music")
         return YandexTrack(
             id = id,
             title = obj.optString("title", "Без названия"),
@@ -399,7 +424,6 @@ class YandexMusicApi(
             album = albumObj?.optString("title", "").orEmpty(),
             durationMs = obj.optLong("durationMs", 0L),
             artworkUri = cover,
-            isPodcast = type == "podcast-episode" || type == "audiobook",
         )
     }
 
@@ -429,8 +453,16 @@ class YandexMusicApi(
     }
 
     companion object {
+        private const val TAG = "YandexMusicApi"
         private const val API_BASE = "https://api.music.yandex.net"
         private const val CLIENT_HEADER = "YandexMusicAndroid/24023621"
         private const val LEGACY_SALT = "XGRlBW9FXlekgbPrRHuSiA"
+
+        private val sharedHttp: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+        }
     }
 }

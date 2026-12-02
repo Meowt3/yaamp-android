@@ -3,6 +3,7 @@
 package nl.mattix.alpaca.backend.yandexmusic
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -27,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
@@ -48,7 +48,7 @@ import nl.mattix.alpaca.core.yandexapi.YandexMusicApi
 import nl.mattix.alpaca.core.yandexapi.YandexQuality
 
 /**
- * Dedicated settings screen for Yandex Music, opened from Andamp's
+ * Dedicated settings screen for Yandex Music, opened from Yaamp's
  * Preferences > Music sources > Яндекс Музыка without altering the Winamp skin UI.
  */
 class YandexSettingsActivity : ComponentActivity() {
@@ -80,22 +80,32 @@ private fun YandexSettingsScreen(
     var showWebLogin by remember { mutableStateOf(false) }
     var manualToken by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var verifying by remember { mutableStateOf(false) }
 
     fun saveAndVerify(token: String) {
         val clean = token.trim()
-        if (clean.isBlank()) return
-        store.update { it.copy(token = clean) }
+        if (clean.isBlank() || verifying) return
         showWebLogin = false
+        verifying = true
         statusText = "Проверка аккаунта..."
         scope.launch {
-            runCatching { api.getAccountStatus() }
-                .onSuccess { acc ->
-                    store.update { it.copy(uid = acc.uid, login = acc.login, hasPlus = acc.hasPlus) }
-                    statusText = if (acc.hasPlus) "Вход выполнен: ${acc.login} (Плюс активен)" else "Вход выполнен: ${acc.login} (без Плюса)"
+            try {
+                val acc = api.getAccountStatus(tokenOverride = clean)
+                store.update {
+                    it.copy(token = clean, uid = acc.uid, login = acc.login, hasPlus = acc.hasPlus)
                 }
-                .onFailure { err ->
-                    statusText = "Ошибка проверки токена: ${err.message}"
-                }
+                manualToken = ""
+                statusText =
+                    if (acc.hasPlus) {
+                        "Вход выполнен: ${acc.login} (Плюс активен)"
+                    } else {
+                        "Вход выполнен: ${acc.login} (без Плюса)"
+                    }
+            } catch (err: Exception) {
+                statusText = "Ошибка проверки токена: ${err.message}"
+            } finally {
+                verifying = false
+            }
         }
     }
 
@@ -143,7 +153,11 @@ private fun YandexSettingsScreen(
                     Text("Выйти из аккаунта")
                 }
             } else {
-                Button(onClick = { showWebLogin = true }, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { showWebLogin = true },
+                    enabled = !verifying,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text("Войти через Яндекс ID")
                 }
                 OutlinedTextField(
@@ -151,11 +165,12 @@ private fun YandexSettingsScreen(
                     onValueChange = { manualToken = it },
                     label = { Text("Или вставить OAuth-токен вручную") },
                     singleLine = true,
+                    enabled = !verifying,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedButton(
                     onClick = { saveAndVerify(manualToken) },
-                    enabled = manualToken.isNotBlank(),
+                    enabled = manualToken.isNotBlank() && !verifying,
                 ) {
                     Text("Сохранить токен")
                 }
@@ -174,22 +189,6 @@ private fun YandexSettingsScreen(
                 selected = settings.mobileQuality,
                 onSelect = { q -> store.update { it.copy(mobileQuality = q) } },
             )
-
-            HorizontalDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Нормализация громкости (R128)", style = MaterialTheme.typography.bodyLarge)
-                    Text("Выравнивание уровня между треками", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(
-                    checked = settings.normalizeR128,
-                    onCheckedChange = { on -> store.update { it.copy(normalizeR128 = on) } },
-                )
-            }
 
             Spacer(Modifier.height(12.dp))
         }
@@ -236,6 +235,12 @@ private fun YandexOAuthWebView(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
+                var delivered = false
+                fun deliverOnce(token: String) {
+                    if (delivered) return
+                    delivered = true
+                    onToken(token)
+                }
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -248,7 +253,7 @@ private fun YandexOAuthWebView(
                                 val url = request?.url?.toString().orEmpty()
                                 val token = extractToken(url)
                                 if (token != null) {
-                                    onToken(token)
+                                    deliverOnce(token)
                                     return true
                                 }
                                 return false
@@ -256,11 +261,15 @@ private fun YandexOAuthWebView(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 val token = extractToken(url.orEmpty())
-                                if (token != null) onToken(token)
+                                if (token != null) deliverOnce(token)
                             }
                         }
                     loadUrl(oauthUrl)
                 }
+            },
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
             },
         )
     }
@@ -269,6 +278,6 @@ private fun YandexOAuthWebView(
 private fun extractToken(url: String): String? {
     val idx = url.indexOf("access_token=")
     if (idx < 0) return null
-    val rest = url.substring(idx + "access_token=".length)
-    return rest.substringBefore('&').takeIf { it.isNotBlank() }
+    val raw = url.substring(idx + "access_token=".length).substringBefore('&').substringBefore('#')
+    return Uri.decode(raw).takeIf { it.isNotBlank() }
 }

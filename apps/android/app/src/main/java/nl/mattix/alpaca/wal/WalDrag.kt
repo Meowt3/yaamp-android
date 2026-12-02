@@ -15,17 +15,21 @@ import kotlin.math.abs
  * The listener moving a modern skin's stack by a part that is not a control, once [WalTouch] hands
  * the finger over. The stack follows the finger, partly past the box's edges as a desktop window
  * goes, with a finger's width left in it ([WalPlacement.clamp]); once the drag
- * has gone further than the snap distance, the stack snaps to the box's edges and back to the place
- * the engine gives it, as a classic window snaps ([WalPlacement.snap]). When the finger lifts, the
- * place goes to [keep], upright or sideways as the stack was laid out when the drag began: how far
- * the stack was moved from the engine's place, or null when it is back there. A drag the phone is
- * turned during ends where the stack was, and keeps nothing.
+ * has gone further than the snap distance, the stack snaps to neighboring windows, the box's
+ * edges and back to the place the engine gives it, as a classic window snaps ([WalPlacement.snap]).
+ * When the finger lifts, the place goes to [keep], upright or sideways as the stack was laid out
+ * when the drag began: how far the stack was moved from the engine's place, or null when it is
+ * back there. A drag the phone is turned during ends where the stack was, and keeps nothing.
  *
  * The finger's positions count from the stack's top-left corner, which moves with the stack, so
  * each one is turned into a point of the surface with the place the stack was last drawn at
  * ([placedAt]).
  */
 internal class WalDrag(
+    private val onStartDrag: () -> Unit = {},
+    private val onShift: (travelledPx: IntOffset) -> Unit = {},
+    private val onEndDrag: () -> Unit = {},
+    private val snapTarget: ((asked: IntOffset, home: IntRect, box: IntRect, snapPx: Int) -> IntOffset)? = null,
     private val keep: (sideways: Boolean, move: IntOffset?) -> Unit,
 ) : WalTouch.Drag {
     /** How far the stack is moved from the engine's place while the finger drags it, in surface pixels; null between drags. */
@@ -74,7 +78,10 @@ internal class WalDrag(
         keepPx: Int,
     ) {
         this.fit = fit
-        if (shift != null && fit != began) shift = null
+        if (shift != null && fit != began) {
+            shift = null
+            onEndDrag()
+        }
         frame = if (home == null || drawn == null) null else Frame(box, home, drawn, snapPx, keepPx)
     }
 
@@ -88,6 +95,7 @@ internal class WalDrag(
         this.from = f.drawn - f.home.topLeft
         escaped = false
         shift = this.from
+        onStartDrag()
         move(at)
     }
 
@@ -99,13 +107,21 @@ internal class WalDrag(
         val asked = start + (finger - grab).round()
         // a stack resting against an edge is inside the snap's pull, which waits until the drag leaves it
         if (!escaped && maxOf(abs(asked.x - start.x), abs(asked.y - start.y)) > f.snapPx) escaped = true
-        val snapped = if (escaped) WalPlacement.snap(asked, f.home, f.box, f.snapPx) else asked
-        shift = WalPlacement.clamp(snapped, f.home, f.box, f.keepPx) - f.home.topLeft
+        val snapped =
+            if (escaped) {
+                snapTarget?.invoke(asked, f.home, f.box, f.snapPx) ?: WalPlacement.snap(asked, f.home, f.box, f.snapPx)
+            } else {
+                asked
+            }
+        val nextShift = WalPlacement.clamp(snapped, f.home, f.box, f.keepPx) - f.home.topLeft
+        shift = nextShift
+        onShift(nextShift - from)
     }
 
     override fun end() {
         val moved = shift ?: return
         shift = null
+        onEndDrag()
         // a stack that lost its place in the box meanwhile keeps the place it had
         if (frame == null) return
         val sideways = began?.sideways ?: return

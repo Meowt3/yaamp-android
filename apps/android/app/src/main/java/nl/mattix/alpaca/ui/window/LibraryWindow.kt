@@ -83,26 +83,12 @@ fun LibraryWindow(
         val screen = windowScreen(scale, s)
         val mainRect = s.windowRects[WindowStore.MAIN]
         val docked = mainRect?.let { IntOffset(it.left, it.bottom) }
-        val libRect = s.windowRects[WindowStore.LIBRARY]
-        LaunchedEffect(mainRect, libRect, s.libraryOffset) {
-            if (mainRect != null && libRect != null && s.libraryOffset != null &&
-                kotlin.math.abs(libRect.left - mainRect.left) <= DockGroup.FLUSH_SLACK &&
-                kotlin.math.abs(libRect.top - mainRect.bottom) <= DockGroup.FLUSH_SLACK
-            ) {
-                s.libraryOffset = null
-            }
-        }
         // the smaller of what fits and what the listener asked for; the ask itself is
         // not overwritten
         val rowH = s.rowHeight.px
         val minRows = LibraryLayout.minRows(rowH)
         val fits = LibraryLayout.rowsThatFit(screen.safeBottom, frame, rowH)
-        val defaultRows =
-            if (docked != null && s.libraryOffset == null) {
-                LibraryLayout.rowsThatFit((screen.safeBottom - docked.y).coerceAtLeast(0), frame, rowH)
-            } else {
-                LibraryLayout.defaultRows(screen.safeBottom, frame, rowH)
-            }
+        val defaultRows = LibraryLayout.defaultRows(screen.safeBottom, frame, rowH)
         val rows =
             WindowSizing.effectiveSteps(
                 s.libraryRows ?: defaultRows,
@@ -125,15 +111,7 @@ fun LibraryWindow(
                     height = layout.height(frame),
                     offset = s.libraryOffset,
                     docked = docked,
-                    onMove = { place ->
-                        val size = IntSize(layout.width, layout.height(frame))
-                        val landed = screen.topLeftOf(place, size)
-                        val reDocked =
-                            docked != null &&
-                                kotlin.math.abs(landed.x - docked.x) <= DockGroup.FLUSH_SLACK &&
-                                kotlin.math.abs(landed.y - docked.y) <= DockGroup.FLUSH_SLACK
-                        s.libraryOffset = if (reDocked) null else place
-                    },
+                    onMove = { place -> s.libraryOffset = place },
                     onClose = { s.libraryOpen = false },
                     id = WindowStore.LIBRARY,
                     onResizeRaw = { grab ->

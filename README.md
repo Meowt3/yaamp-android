@@ -2,7 +2,7 @@
   <strong>🇬🇧 English</strong> &nbsp;|&nbsp; <a href="README.ru.md">🇷🇺 Русский</a>
 </p>
 
-# yamp-android
+# yaamp-android
 
 An independent, unofficial Android fork of **[Andamp / Alpaca](https://github.com/mattijsf/andamp)** integrating **Yandex Music** (including Lossless FLAC playback) through Andamp's native `ExtraSource` / `PlaybackBackend` / `BrowseSource` architecture.
 

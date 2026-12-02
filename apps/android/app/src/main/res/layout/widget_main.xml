@@ -117,7 +117,25 @@
             android:id="@+id/widget_logo"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            android:contentDescription="Open Alpaca" />
+            android:contentDescription="Open Yaamp" />
+
+        <ImageView
+            android:id="@+id/widget_eq"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:contentDescription="Equalizer" />
+
+        <ImageView
+            android:id="@+id/widget_pl"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:contentDescription="Playlist" />
+
+        <ImageView
+            android:id="@+id/widget_library"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:contentDescription="Library / Yandex Music" />
 
         <ImageView
             android:id="@+id/widget_btn_1"

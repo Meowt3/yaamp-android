@@ -156,7 +156,7 @@ class WidgetMenuActivity : ComponentActivity() {
         menu = null
         startActivity(
             Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.SHOW_THE_APP, true)
+                .putExtra(MainActivity.SHOW_THE_APP, where != null)
                 .putExtra(MainActivity.GO_TO, where)
                 .putExtra(MainActivity.GO_TO_PAGE, page)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),

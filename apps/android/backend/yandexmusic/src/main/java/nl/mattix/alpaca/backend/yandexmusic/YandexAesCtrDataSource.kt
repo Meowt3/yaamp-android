@@ -51,6 +51,7 @@ class YandexAesCtrDataSource(
 
     private var activeUri: Uri? = null
     private var cipher: Cipher? = null
+    private var opened = false
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
@@ -60,15 +61,17 @@ class YandexAesCtrDataSource(
         val stream = resolveStream(trackId)
         onStreamResolved(trackId, stream)
 
+        val keyHex = stream.keyHex
         cipher =
-            if (stream.transport.equals("encraw", ignoreCase = true) && !stream.keyHex.isNullOrBlank()) {
-                initCtrCipher(stream.keyHex!!, dataSpec.position)
+            if (stream.transport.equals("encraw", ignoreCase = true) && !keyHex.isNullOrBlank()) {
+                initCtrCipher(keyHex, dataSpec.position)
             } else {
                 null
             }
 
         val resolvedSpec = dataSpec.buildUpon().setUri(Uri.parse(stream.url)).build()
         val length = upstream.open(resolvedSpec)
+        opened = true
         transferStarted(dataSpec)
         return length
     }
@@ -79,10 +82,7 @@ class YandexAesCtrDataSource(
         if (read == C.RESULT_END_OF_INPUT) return C.RESULT_END_OF_INPUT
         val activeCipher = cipher
         if (activeCipher != null && read > 0) {
-            val decrypted = activeCipher.update(buffer, offset, read)
-            if (decrypted != null) {
-                System.arraycopy(decrypted, 0, buffer, offset, decrypted.size)
-            }
+            activeCipher.update(buffer, offset, read, buffer, offset)
         }
         bytesTransferred(read)
         return read
@@ -93,20 +93,26 @@ class YandexAesCtrDataSource(
     override fun close() {
         cipher = null
         activeUri = null
+        val wasOpened = opened
+        opened = false
         try {
             upstream.close()
         } finally {
-            transferEnded()
+            if (wasOpened) transferEnded()
         }
     }
 
     private fun resolveStream(trackId: String): YandexStreamInfo {
         val now = System.currentTimeMillis()
-        val cached = cache[trackId]
-        if (cached != null && cached.expiresAtMs > now) return cached.info
         val quality = if (isOnWifi()) store.current.wifiQuality else store.current.mobileQuality
+        val cacheKey = "$trackId:${quality.name}"
+        val cached = cache[cacheKey]
+        if (cached != null && cached.expiresAtMs > now) return cached.info
+        if (cache.size > MAX_CACHE_ENTRIES) {
+            cache.entries.removeIf { it.value.expiresAtMs <= now }
+        }
         val info = runBlocking { api.getFileInfo(trackId, quality) }
-        cache[trackId] = CachedStream(info, now + STREAM_TTL_MS)
+        cache[cacheKey] = CachedStream(info, now + STREAM_TTL_MS)
         return info
     }
 
@@ -142,9 +148,14 @@ class YandexAesCtrDataSource(
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()
+        if (clean.isEmpty() || clean.length % 2 != 0) {
+            throw IOException("Invalid AES key length: ${clean.length}")
+        }
         val out = ByteArray(clean.length / 2)
         for (i in out.indices) {
-            out[i] = clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            out[i] =
+                clean.substring(i * 2, i * 2 + 2).toIntOrNull(16)?.toByte()
+                    ?: throw IOException("Invalid hex in AES key")
         }
         return out
     }
@@ -168,5 +179,6 @@ class YandexAesCtrDataSource(
 
     companion object {
         private const val STREAM_TTL_MS = 180_000L
+        private const val MAX_CACHE_ENTRIES = 64
     }
 }

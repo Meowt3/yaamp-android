@@ -2,7 +2,7 @@
   <a href="README.md">🇬🇧 English</a> &nbsp;|&nbsp; <strong>🇷🇺 Русский</strong>
 </p>
 
-# yamp-android
+# yaamp-android
 
 Независимый неофициальный форк **[Andamp / Alpaca](https://github.com/mattijsf/andamp)** для Android со встроенной поддержкой **Яндекс Музыки** (включая Lossless FLAC) через штатную архитектуру источников `ExtraSource` / `PlaybackBackend` / `BrowseSource`.
 

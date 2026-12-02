@@ -11,6 +11,8 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.skin.Dest
+import nl.mattix.alpaca.state.WindowStore
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.state.CurrentSkin
 import nl.mattix.alpaca.state.VisMode
@@ -188,6 +190,7 @@ internal object WidgetSender {
                 placement.buttons(snapshot)
                 placement.logo(settings)
                 placement.menu()
+                placement.windows()
                 placement.visualizer(state, settings.mode, visRunning, captured)
                 placement.sliders(snapshot, settings)
                 if (layered) placement.layers(state)
@@ -314,6 +317,31 @@ internal object WidgetSender {
             val at = layout.rect(MENU_X, MENU_Y, MENU_W, MENU_H)
             place(R.id.widget_menu, at.x, at.y, at.w, at.h)
             views.setOnClickPendingIntent(R.id.widget_menu, WidgetIntents.menu(context))
+        }
+
+        /**
+         * Window toggle targets on the main player art: EQ, PL, and Eject (opens Media Library /
+         * Yandex Music docked under the player). Collapsed in windowshade mode.
+         */
+        fun windows() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            if (layout.shaded) {
+                views.setViewLayoutWidth(R.id.widget_eq, 0f, TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutWidth(R.id.widget_pl, 0f, TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutWidth(R.id.widget_library, 0f, TypedValue.COMPLEX_UNIT_PX)
+                return
+            }
+            val eqAt = layout.rect(Dest.EQ_TOGGLE.x, Dest.EQ_TOGGLE.y, EQ_PL_W, EQ_PL_H)
+            place(R.id.widget_eq, eqAt.x, eqAt.y, eqAt.w, eqAt.h)
+            views.setOnClickPendingIntent(R.id.widget_eq, WidgetIntents.openWindow(context, WindowStore.EQ))
+
+            val plAt = layout.rect(Dest.PL_TOGGLE.x, Dest.PL_TOGGLE.y, EQ_PL_W, EQ_PL_H)
+            place(R.id.widget_pl, plAt.x, plAt.y, plAt.w, plAt.h)
+            views.setOnClickPendingIntent(R.id.widget_pl, WidgetIntents.openWindow(context, WindowStore.PLAYLIST))
+
+            val libAt = layout.rect(Dest.EJECT.x, EJECT_BAND_TOP, EJECT_W, EJECT_BAND_H)
+            place(R.id.widget_library, libAt.x, libAt.y, libAt.w, libAt.h)
+            views.setOnClickPendingIntent(R.id.widget_library, WidgetIntents.openWindow(context, WindowStore.LIBRARY))
         }
 
         /**
@@ -451,3 +479,9 @@ internal object WidgetSender {
             R.id.widget_vis_7,
         )
 }
+
+private const val EQ_PL_W = 23
+private const val EQ_PL_H = 12
+private const val EJECT_W = 22
+private const val EJECT_BAND_TOP = 87
+private const val EJECT_BAND_H = 29

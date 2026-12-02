@@ -2,16 +2,19 @@
 
 package nl.mattix.alpaca.backend.yandexmusic
 
+import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.yandexapi.YandexRotorBatch
+import nl.mattix.alpaca.core.yandexapi.YandexTrack
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Tracks which `yandex:<id>` tracks belong to an active "Моя волна" (Rotor) session
  * and their `batchId`, so playback transitions can report `trackStarted`, `trackFinished`,
- * and `skip` feedback to Yandex Music.
+ * and `skip` feedback and auto-load the next batch before the queue runs dry.
  */
 internal object YandexRotorSession {
     const val STATION_MY_WAVE = "user:onyourwave"
+    private const val MAX_ENTRIES = 500
 
     data class Entry(
         val stationId: String,
@@ -24,6 +27,9 @@ internal object YandexRotorSession {
         stationId: String,
         batch: YandexRotorBatch,
     ) {
+        if (trackBatches.size > MAX_ENTRIES) {
+            trackBatches.clear()
+        }
         val entry = Entry(stationId = stationId, batchId = batch.batchId)
         batch.tracks.forEach { t ->
             trackBatches[t.id] = entry
@@ -31,4 +37,14 @@ internal object YandexRotorSession {
     }
 
     fun entryFor(trackId: String): Entry? = trackBatches[trackId]
+
+    fun toTrack(t: YandexTrack): Track =
+        Track(
+            id = "yandex:${t.id}",
+            artist = t.artist,
+            title = t.title,
+            durationMs = t.durationMs,
+            uri = "yandex:track:${t.id}",
+            artworkUri = t.artworkUri,
+        )
 }

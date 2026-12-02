@@ -239,7 +239,7 @@ android {
         versionCode = versionCodeOf(versionName!!)
         idSuffix?.let { applicationIdSuffix = it }
         val suffixName = idSuffix?.trimStart('.')
-        manifestPlaceholders["appLabel"] = suffixName?.let { "Yamp $it" } ?: "@string/app_name"
+        manifestPlaceholders["appLabel"] = suffixName?.let { "Yaamp $it" } ?: "@string/app_name"
     }
 
     // One app, and no flavors. No source is compiled in: a source is an app the listener installed,

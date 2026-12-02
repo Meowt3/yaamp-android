@@ -3,6 +3,7 @@
 package nl.mattix.alpaca.backend.yandexmusic
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import nl.mattix.alpaca.core.model.BrowseCapabilities
 import nl.mattix.alpaca.core.model.LibraryAlbum
 import nl.mattix.alpaca.core.model.LibraryArtist
@@ -12,11 +13,10 @@ import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.playback.SourceUnreachable
 import nl.mattix.alpaca.core.yandexapi.YandexAuthStore
 import nl.mattix.alpaca.core.yandexapi.YandexMusicApi
-import nl.mattix.alpaca.core.yandexapi.YandexTrack
 
 /**
  * Exposes Yandex Music (My Wave, Chart, Liked Tracks, Playlists, Artists, Albums, Search)
- * natively inside Andamp's existing Winamp Media Library window.
+ * natively inside Yaamp's Winamp Media Library window.
  */
 class YandexBrowseSource(context: Context) : BrowseSource {
     private val store = YandexAuthStore.get(context)
@@ -56,7 +56,7 @@ class YandexBrowseSource(context: Context) : BrowseSource {
 
     override suspend fun tracks(albumId: String): List<Track> =
         wrapNetwork {
-            api.getAlbumTracks(albumId).map(::toTrack)
+            api.getAlbumTracks(albumId).map(YandexRotorSession::toTrack)
         }
 
     override suspend fun playlists(): List<LibraryPlaylist> =
@@ -78,20 +78,39 @@ class YandexBrowseSource(context: Context) : BrowseSource {
         wrapNetwork {
             when {
                 id == PL_MY_WAVE -> {
-                    val batch = api.getRotorTracks(YandexRotorSession.STATION_MY_WAVE)
-                    YandexRotorSession.recordBatch(YandexRotorSession.STATION_MY_WAVE, batch)
-                    api.sendRotorFeedback(YandexRotorSession.STATION_MY_WAVE, batch.batchId, "radioStarted")
-                    batch.tracks.map(::toTrack)
+                    val first = api.getRotorTracks(YandexRotorSession.STATION_MY_WAVE)
+                    YandexRotorSession.recordBatch(YandexRotorSession.STATION_MY_WAVE, first)
+                    api.sendRotorFeedback(YandexRotorSession.STATION_MY_WAVE, first.batchId, "radioStarted")
+                    val combined = LinkedHashMap<String, Track>()
+                    first.tracks.forEach { t -> combined[t.id] = YandexRotorSession.toTrack(t) }
+                    val tailId = first.tracks.lastOrNull()?.id
+                    if (tailId != null) {
+                        val second =
+                            try {
+                                api.getRotorTracks(YandexRotorSession.STATION_MY_WAVE, queue = tailId)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        if (second != null && second.tracks.isNotEmpty()) {
+                            YandexRotorSession.recordBatch(YandexRotorSession.STATION_MY_WAVE, second)
+                            second.tracks.forEach { t -> combined.putIfAbsent(t.id, YandexRotorSession.toTrack(t)) }
+                        }
+                    }
+                    combined.values.toList()
                 }
 
-                id == PL_LIKED -> api.getLikedTracks().map(::toTrack)
+                id == PL_LIKED -> api.getLikedTracks().map(YandexRotorSession::toTrack)
 
-                id == PL_CHART -> api.getChartTracks().map(::toTrack)
+                id == PL_CHART -> api.getChartTracks().map(YandexRotorSession::toTrack)
 
                 id.startsWith("pl:") -> {
                     val parts = id.split(":")
-                    if (parts.size == 3) {
-                        api.getPlaylistTracks(parts[1].toLong(), parts[2].toLong()).map(::toTrack)
+                    val uid = parts.getOrNull(1)?.toLongOrNull()
+                    val kind = parts.getOrNull(2)?.toLongOrNull()
+                    if (parts.size == 3 && uid != null && kind != null) {
+                        api.getPlaylistTracks(uid, kind).map(YandexRotorSession::toTrack)
                     } else {
                         emptyList()
                     }
@@ -103,7 +122,7 @@ class YandexBrowseSource(context: Context) : BrowseSource {
 
     override suspend fun search(query: String, limit: Int): List<Track> =
         wrapNetwork {
-            api.searchTracks(query, limit).map(::toTrack)
+            api.searchTracks(query, limit).map(YandexRotorSession::toTrack)
         }
 
     override suspend fun findArtists(query: String, limit: Int): List<LibraryArtist> =
@@ -111,19 +130,11 @@ class YandexBrowseSource(context: Context) : BrowseSource {
             api.searchArtists(query, limit).map { a -> LibraryArtist(id = a.id, name = a.name) }
         }
 
-    private fun toTrack(t: YandexTrack): Track =
-        Track(
-            id = "yandex:${t.id}",
-            artist = t.artist,
-            title = t.title,
-            durationMs = t.durationMs,
-            uri = "yandex:track:${t.id}",
-            artworkUri = t.artworkUri,
-        )
-
     private inline fun <T> wrapNetwork(block: () -> T): T =
         try {
             block()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw SourceUnreachable(e.message ?: "Yandex Music unreachable", e)
         }

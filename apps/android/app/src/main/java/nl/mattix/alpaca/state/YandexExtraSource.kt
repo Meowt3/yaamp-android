@@ -16,7 +16,7 @@ import nl.mattix.alpaca.core.playback.PlaybackBackend
 import nl.mattix.alpaca.core.yandexapi.YandexAuthStore
 
 /**
- * Built-in [ExtraSource] wiring Yandex Music into Andamp's native source lanes,
+ * Built-in [ExtraSource] wiring Yandex Music into Yaamp's native source lanes,
  * Media Library, and Preferences > Music sources without modifying the Winamp UI.
  */
 class YandexExtraSource : ExtraSource {
@@ -32,8 +32,13 @@ class YandexExtraSource : ExtraSource {
     override fun backend(
         context: Context,
         scope: CoroutineScope,
-    ): PlaybackBackend? =
-        if (signedIn(context)) YandexMusicBackend.create(context, scope) else null
+    ): PlaybackBackend? {
+        if (!signedIn(context)) return null
+        val app = context.applicationContext
+        return YandexMusicBackend.create(app, scope) { newTracks ->
+            PlaybackRoot.backend(app).enqueue(newTracks)
+        }
+    }
 
     override fun browse(context: Context): BrowseSource? =
         if (signedIn(context)) YandexBrowseSource(context) else null

@@ -1,11 +1,11 @@
-name: Build yamp-android APK & Release
+name: Build yaamp-android APK & Release
 
 on:
   push:
     branches: [ main ]
     paths:
       - 'apps/android/**'
-      - '.github/workflows/build-yamp-apk.yml'
+      - '.github/workflows/build-yaamp-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -43,10 +43,10 @@ jobs:
       - name: Build Debug APK (store=none)
         run: ./gradlew -Palpaca.store=none assembleDebug
 
-      - name: Upload yamp-android Debug APK Artifact
+      - name: Upload yaamp-android Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yamp-android-debug-apk
+          name: yaamp-android-debug-apk
           path: apps/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -55,9 +55,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_FILE=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          cp "$APK_FILE" yamp-android-v0.1.0-alpha-debug.apk
+          cp "$APK_FILE" yaamp-android-v0.1.0-alpha-debug.apk
           if gh release view v0.1.0-alpha >/dev/null 2>&1; then
-            gh release upload v0.1.0-alpha yamp-android-v0.1.0-alpha-debug.apk --clobber
+            gh release upload v0.1.0-alpha yaamp-android-v0.1.0-alpha-debug.apk --clobber
           else
-            gh release create v0.1.0-alpha yamp-android-v0.1.0-alpha-debug.apk               --title "yamp-android v0.1.0-alpha (Andamp + Yandex Music Lossless)"               --notes "Unofficial fork of Andamp (Alpaca) with built-in Yandex Music source, Lossless FLAC (AES-128-CTR encraw), My Wave, and real-time bitrate/kHz readouts on the Winamp 2.8 LCD."
+            gh release create v0.1.0-alpha yaamp-android-v0.1.0-alpha-debug.apk               --title "yaamp-android v0.1.0-alpha (Andamp + Yandex Music Lossless)"               --notes "Unofficial fork of Andamp (Alpaca) with built-in Yandex Music source, Lossless FLAC (AES-128-CTR encraw), My Wave, and real-time bitrate/kHz readouts on the Winamp 2.8 LCD."
           fi

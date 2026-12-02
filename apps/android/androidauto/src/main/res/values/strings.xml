@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Yamp Auto</string>
+    <string name="app_name">Yaamp Auto</string>
     <string name="no_player">Install or update Alpaca on this phone to see it here.</string>
     <string name="update_player">Update Alpaca on your phone: some things here need a newer Alpaca.</string>
     <string name="update_this_app">Update Alpaca Auto on your phone: some things here need a newer Alpaca Auto.</string>

@@ -64,6 +64,10 @@ import nl.mattix.alpaca.ui.menu.MenuBarSection
 import nl.mattix.alpaca.ui.window.MilkdropSurface
 import nl.mattix.alpaca.ui.window.PlaylistMenuActions
 import nl.mattix.alpaca.ui.window.WindowSnap
+import kotlin.math.roundToInt
+import nl.mattix.alpaca.ui.window.carryDockedBelow
+import nl.mattix.alpaca.ui.window.GroupDrag
+import nl.mattix.alpaca.ui.window.DockGroup
 import nl.mattix.alpaca.ui.window.windowScreen
 import nl.mattix.alpaca.widget.WidgetSignals
 import java.util.Locale
@@ -218,7 +222,58 @@ internal fun WalLayer(
     BoxWithConstraints(modifier) {
         val box = WalPlacement.box(constraints.maxWidth, windowScreen(scale, state), scale)
         val fit = WalPlacement.fit(box, LocalDensity.current.density, state.sideways, parts.compact)
-        val drag = remember(surface) { WalDrag { sideways, move -> surface.places[sideways] = move } }
+        val group = remember(surface, state) { GroupDrag() }
+        val scaleNow by rememberUpdatedState(scale)
+        val stateNow by rememberUpdatedState(state)
+        val drag =
+            remember(surface, state) {
+                WalDrag(
+                    onStartDrag = {
+                        group.release()
+                        group.ensure(stateNow, WindowStore.MAIN)
+                    },
+                    onShift = { travelledPx ->
+                        val s = scaleNow.coerceAtLeast(1)
+                        val travelledVirtual =
+                            IntOffset(
+                                (travelledPx.x.toFloat() / s).roundToInt(),
+                                (travelledPx.y.toFloat() / s).roundToInt(),
+                            )
+                        group.carry(stateNow, WindowStore.MAIN, travelledVirtual)
+                    },
+                    onEndDrag = { group.release() },
+                    snapTarget = { asked, home, box, snapPx ->
+                        val s = scaleNow.coerceAtLeast(1)
+                        val carried = group.ensure(stateNow, WindowStore.MAIN)
+                        val neighboursPx =
+                            stateNow.neighboursOf(WindowStore.MAIN, carried).map { r ->
+                                IntRect(r.left * s, r.top * s, r.right * s, r.bottom * s)
+                            }
+                        val targetRect = IntRect(asked, home.size)
+                        val anchorNow = stateNow.windowRects[WindowStore.MAIN]
+                        val wholeRect =
+                            if (anchorNow == null || carried.isEmpty()) {
+                                targetRect
+                            } else {
+                                val anchorPx = IntRect(anchorNow.left * s, anchorNow.top * s, anchorNow.right * s, anchorNow.bottom * s)
+                                val carriedPx =
+                                    carried.mapNotNull { id ->
+                                        stateNow.windowRects[id]?.let { r ->
+                                            IntRect(r.left * s, r.top * s, r.right * s, r.bottom * s)
+                                        }
+                                    }
+                                DockGroup.bounds(targetRect, anchorPx, carriedPx)
+                            }
+                        val snappedWhole = WindowSnap.snap(wholeRect, neighboursPx, screen = box, distance = snapPx)
+                        val byWindowOrBox = asked + (snappedWhole - wholeRect.topLeft)
+                        val byHome = WalPlacement.snap(asked, home, box, snapPx)
+                        IntOffset(
+                            if (byWindowOrBox.x != asked.x) byWindowOrBox.x else byHome.x,
+                            if (byWindowOrBox.y != asked.y) byWindowOrBox.y else byHome.y,
+                        )
+                    },
+                ) { sideways, move -> surface.places[sideways] = move }
+            }
         val layout = surface.layout
         val fitted = layout?.takeIf { it.fit == fit }
         // where the engine puts the stack, and where the listener moved it from there
@@ -292,6 +347,10 @@ private fun WalTurn(
                 try {
                     coroutineScope {
                         holdTurn(parts, state, context, fit, ready, dragging) { rect ->
+                            val previous = state.windowRects[WindowStore.MAIN]
+                            if (previous != null && !dragging() && previous.top == rect.top && previous.bottom != rect.bottom) {
+                                state.carryDockedBelow(WindowStore.MAIN, rect.bottom - previous.bottom)
+                            }
                             state.windowRects[WindowStore.MAIN] = rect
                             published.rect = rect
                             mainRectOwners[state] = published
