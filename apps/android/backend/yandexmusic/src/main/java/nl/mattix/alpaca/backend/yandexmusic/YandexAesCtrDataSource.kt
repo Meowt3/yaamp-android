@@ -34,6 +34,7 @@ class YandexAesCtrDataSource(
     private val api: YandexMusicApi,
     private val store: YandexAuthStore,
     private val cache: ConcurrentHashMap<String, CachedStream>,
+    private val onStreamResolved: (trackId: String, info: YandexStreamInfo) -> Unit = { _, _ -> },
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     data class CachedStream(
@@ -57,6 +58,7 @@ class YandexAesCtrDataSource(
         activeUri = uri
         val trackId = parseTrackId(uri) ?: throw IOException("Unsupported Yandex URI: $uri")
         val stream = resolveStream(trackId)
+        onStreamResolved(trackId, stream)
 
         cipher =
             if (stream.transport.equals("encraw", ignoreCase = true) && !stream.keyHex.isNullOrBlank()) {
@@ -156,11 +158,12 @@ class YandexAesCtrDataSource(
         private val context: Context,
         private val api: YandexMusicApi,
         private val store: YandexAuthStore,
+        private val onStreamResolved: (trackId: String, info: YandexStreamInfo) -> Unit = { _, _ -> },
     ) : DataSource.Factory {
         private val cache = ConcurrentHashMap<String, CachedStream>()
 
         override fun createDataSource(): DataSource =
-            YandexAesCtrDataSource(context.applicationContext, api, store, cache)
+            YandexAesCtrDataSource(context.applicationContext, api, store, cache, onStreamResolved)
     }
 
     companion object {
