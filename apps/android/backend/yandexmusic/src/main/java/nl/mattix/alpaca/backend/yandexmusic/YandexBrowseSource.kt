@@ -78,8 +78,9 @@ class YandexBrowseSource(context: Context) : BrowseSource {
         wrapNetwork {
             when {
                 id == PL_MY_WAVE -> {
-                    val batch = api.getRotorTracks("user:onyourwave")
-                    api.sendRotorFeedback("user:onyourwave", batch.batchId, "radioStarted")
+                    val batch = api.getRotorTracks(YandexRotorSession.STATION_MY_WAVE)
+                    YandexRotorSession.recordBatch(YandexRotorSession.STATION_MY_WAVE, batch)
+                    api.sendRotorFeedback(YandexRotorSession.STATION_MY_WAVE, batch.batchId, "radioStarted")
                     batch.tracks.map(::toTrack)
                 }
 

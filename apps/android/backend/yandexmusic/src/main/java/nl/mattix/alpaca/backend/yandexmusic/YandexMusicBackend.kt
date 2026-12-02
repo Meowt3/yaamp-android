@@ -55,6 +55,100 @@ object YandexMusicBackend {
             scope = scope,
             startIndex = 0,
             customMediaSourceFactory = factory,
-        ).also { backendRef = it }
+        ).also { backend ->
+            backendRef = backend
+            observeRotorFeedback(backend, api, scope)
+        }
     }
+
+    private fun observeRotorFeedback(
+        backend: Media3Backend,
+        api: YandexMusicApi,
+        scope: CoroutineScope,
+    ) {
+        scope.launch(Dispatchers.Default) {
+            var activeTrackId: String? = null
+            var activeEntry: YandexRotorSession.Entry? = null
+            var maxPositionMs = 0L
+            var activeDurationMs = 0L
+
+            fun flushPrevious(finished: Boolean) {
+                val prevId = activeTrackId ?: return
+                val entry = activeEntry ?: return
+                val playedSec = (maxPositionMs / 1000.0).coerceAtLeast(0.0)
+                val type = if (finished) "trackFinished" else "skip"
+                scope.launch(Dispatchers.IO) {
+                    api.sendRotorFeedback(
+                        stationId = entry.stationId,
+                        batchId = entry.batchId,
+                        type = type,
+                        trackId = prevId,
+                        totalPlayedSeconds = playedSec,
+                    )
+                }
+                activeTrackId = null
+                activeEntry = null
+                maxPositionMs = 0L
+                activeDurationMs = 0L
+            }
+
+            fun startTrack(
+                rawId: String,
+                entry: YandexRotorSession.Entry,
+                durationMs: Long,
+                positionMs: Long,
+            ) {
+                activeTrackId = rawId
+                activeEntry = entry
+                activeDurationMs = durationMs
+                maxPositionMs = positionMs.coerceAtLeast(0L)
+                scope.launch(Dispatchers.IO) {
+                    api.sendRotorFeedback(
+                        stationId = entry.stationId,
+                        batchId = entry.batchId,
+                        type = "trackStarted",
+                        trackId = rawId,
+                    )
+                }
+            }
+
+            backend.state.collect { s ->
+                val current = s.currentTrack
+                val rawId = current?.id?.removePrefix("yandex:")?.takeIf { current.id.startsWith("yandex:") }
+                val entry = rawId?.let(YandexRotorSession::entryFor)
+
+                if (rawId != activeTrackId) {
+                    val wasFinished =
+                        activeDurationMs > 0 && maxPositionMs >= (activeDurationMs - FINISH_SLACK_MS).coerceAtLeast(0L)
+                    flushPrevious(finished = wasFinished)
+                    if (rawId != null && entry != null && s.transport == nl.mattix.alpaca.core.model.Transport.Playing) {
+                        startTrack(rawId, entry, current.durationMs, s.positionMs)
+                    }
+                    return@collect
+                }
+
+                if (activeTrackId == null && rawId != null && entry != null &&
+                    s.transport == nl.mattix.alpaca.core.model.Transport.Playing
+                ) {
+                    startTrack(rawId, entry, current.durationMs, s.positionMs)
+                    return@collect
+                }
+
+                if (activeTrackId != null) {
+                    if (s.positionMs > maxPositionMs) maxPositionMs = s.positionMs
+                    if ((current?.durationMs ?: 0L) > activeDurationMs) {
+                        activeDurationMs = current?.durationMs ?: activeDurationMs
+                    }
+                    if (s.transport == nl.mattix.alpaca.core.model.Transport.Stopped &&
+                        activeDurationMs > 0 &&
+                        maxPositionMs >= (activeDurationMs - FINISH_SLACK_MS).coerceAtLeast(0L)
+                    ) {
+                        flushPrevious(finished = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private const val FINISH_SLACK_MS = 3_000L
 }
