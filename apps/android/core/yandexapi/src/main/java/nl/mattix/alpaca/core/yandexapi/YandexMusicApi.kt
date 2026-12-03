@@ -233,6 +233,52 @@ class YandexMusicApi(
         }
     }
 
+
+    suspend fun getLikedTrackIds(): Set<String> =
+        withContext(Dispatchers.IO) {
+            val uid = ensureUid()
+            val root = getJson("$API_BASE/users/$uid/likes/tracks")
+            val arr = root.optJSONObject("result")?.optJSONObject("library")?.optJSONArray("tracks")
+                ?: return@withContext emptySet()
+            buildSet(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val id = arr.getJSONObject(i).optString("id")
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+        }
+
+    suspend fun likeTrack(trackId: String) =
+        withContext(Dispatchers.IO) {
+            val uid = ensureUid()
+            postForm("$API_BASE/users/$uid/likes/tracks/add-multiple", "track-ids=$trackId")
+        }
+
+    suspend fun unlikeTrack(trackId: String) =
+        withContext(Dispatchers.IO) {
+            val uid = ensureUid()
+            postForm("$API_BASE/users/$uid/likes/tracks/remove", "track-ids=$trackId")
+        }
+
+    suspend fun dislikeTrack(trackId: String) =
+        withContext(Dispatchers.IO) {
+            val uid = ensureUid()
+            postForm("$API_BASE/users/$uid/dislikes/tracks/add-multiple", "track-ids=$trackId")
+        }
+
+    suspend fun updateRotorSettings(
+        stationId: String,
+        settings: YandexWaveSettings,
+    ) = withContext(Dispatchers.IO) {
+        val json =
+            JSONObject().apply {
+                put("moodEnergy", settings.moodEnergy)
+                put("diversity", settings.diversity)
+                put("language", settings.language)
+            }
+        postJson("$API_BASE/rotor/station/$stationId/settings2", json)
+    }
+
     suspend fun getChartTracks(): List<YandexTrack> =
         withContext(Dispatchers.IO) {
             val root = getJson("$API_BASE/landing3/chart")
@@ -386,6 +432,17 @@ class YandexMusicApi(
 
     private fun postJson(url: String, payload: JSONObject): JSONObject {
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = authorizedRequest(url).post(body).build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $url")
+            val text = resp.body?.string().orEmpty()
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
+
+    private fun postForm(url: String, formBody: String): JSONObject {
+        val body = formBody.toRequestBody("application/x-www-form-urlencoded".toMediaType())
         val req = authorizedRequest(url).post(body).build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $url")

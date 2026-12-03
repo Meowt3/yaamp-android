@@ -7,6 +7,8 @@ import nl.mattix.alpaca.state.AmpMenu
 import nl.mattix.alpaca.state.AmpMenuItem
 import nl.mattix.alpaca.state.LibraryOps
 import nl.mattix.alpaca.state.MenuAnchor
+import nl.mattix.alpaca.backend.yandexmusic.YandexRotorSession
+import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.state.Words
 
 /**
@@ -23,8 +25,27 @@ fun libraryRowMenu(
     label: String,
     anchor: MenuAnchor,
     words: Words,
-): AmpMenu =
-    AmpMenu(
+    onLikeTrack: ((Track) -> Unit)? = null,
+    onDislikeTrack: ((Track) -> Unit)? = null,
+): AmpMenu {
+    val rowTrack = ops.trackAt(row)
+    val yandexRawId = YandexRotorSession.rawTrackId(rowTrack)
+    val yandexItems =
+        if (rowTrack != null && yandexRawId != null && (onLikeTrack != null || onDislikeTrack != null)) {
+            val liked = YandexRotorSession.isLiked(yandexRawId)
+            buildList {
+                add(AmpMenuItem.Divider)
+                if (onLikeTrack != null) {
+                    add(AmpMenuItem.Action(if (liked) "♥ Убрать из любимых" else "♡ Нравится") { onLikeTrack(rowTrack) })
+                }
+                if (onDislikeTrack != null) {
+                    add(AmpMenuItem.Action("✕ Не нравится (дизлайк)") { onDislikeTrack(rowTrack) })
+                }
+            }
+        } else {
+            emptyList()
+        }
+    return AmpMenu(
         title = label,
         anchor = anchor,
         items =
@@ -74,5 +95,6 @@ fun libraryRowMenu(
                     null -> {
                         emptyList()
                     }
-                },
+                } + yandexItems,
     )
+}

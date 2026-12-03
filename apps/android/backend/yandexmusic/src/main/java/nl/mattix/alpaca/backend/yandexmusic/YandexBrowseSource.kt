@@ -101,7 +101,11 @@ class YandexBrowseSource(context: Context) : BrowseSource {
                     combined.values.toList().also { YandexRotorSession.recordMyWaveTracks(it, replace = true) }
                 }
 
-                id == PL_LIKED -> api.getLikedTracks().map(YandexRotorSession::toTrack)
+                id == PL_LIKED -> {
+                    val liked = api.getLikedTracks()
+                    YandexRotorSession.recordLikedIds(liked.map { it.id })
+                    liked.map(YandexRotorSession::toTrack)
+                }
 
                 id == PL_CHART -> api.getChartTracks().map(YandexRotorSession::toTrack)
 

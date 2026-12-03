@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.backend.yandexmusic.YandexRotorSession
+import nl.mattix.alpaca.core.yandexapi.YandexWaveSettings
 import nl.mattix.alpaca.skin.BitmapFont
 import nl.mattix.alpaca.skin.GlyphMask
 import nl.mattix.alpaca.skin.PleditStyle
@@ -42,6 +45,7 @@ import nl.mattix.alpaca.state.WinampState
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.WindowStore
 import nl.mattix.alpaca.state.Words
+import nl.mattix.alpaca.state.YandexWaveActions
 import nl.mattix.alpaca.state.shown
 import nl.mattix.alpaca.ui.LibraryAccessHandle
 import nl.mattix.alpaca.ui.menu.libraryRowMenu
@@ -75,6 +79,13 @@ fun LibraryWindow(
     // a permission granted while the window shows its tap-to-allow row reloads the list
     LaunchedEffect(access.status) {
         if (vm.libraryOps.needsAccess && access.status == LibraryAccess.GRANTED) vm.libraryOps.open()
+    }
+    val coroutineScope = rememberCoroutineScope()
+    val waveActions = remember(context, vm) { YandexWaveActions(context, coroutineScope, vm) }
+    val likedIds by YandexRotorSession.likedTrackIds.collectAsState()
+    val waveSettings by YandexRotorSession.waveSettings.collectAsState()
+    LaunchedEffect(waveActions) {
+        waveActions.syncLikesIfNeeded()
     }
     // live-append newly fetched My Wave tracks into the open Library page
     LaunchedEffect(vm.libraryOps) {
@@ -111,7 +122,7 @@ fun LibraryWindow(
         val cols = LibraryLayout.WIDTH_STEPS.clamp(s.libraryCols, screen.width)
         val layout =
             remember(rows, cols, frame, rowH) { LibraryLayout(rows, LibraryLayout.widthOfCols(cols), rowH = rowH) }
-        val widgets = remember(vm, frame, layout) { libraryWidgets(vm, frame, layout) { requestNow() } }
+        val widgets = remember(vm, frame, layout, waveActions) { libraryWidgets(vm, frame, layout, waveActions) { requestNow() } }
         GenSkinWindow(
             skin = skin,
             state = s,
@@ -152,7 +163,7 @@ fun LibraryWindow(
             // the window centers and clamps in the whole container
             modifier = Modifier.matchParentSize(),
         ) {
-            drawLibraryContent(rasterizer, vm.libraryOps, s, skin, scale, frame, layout, sourceChip(vm), sourceChipMark(vm))
+            drawLibraryContent(rasterizer, vm.libraryOps, s, skin, scale, frame, layout, sourceChip(vm), sourceChipMark(vm), likedIds, waveSettings)
         }
         // carries the keystrokes for the canvas-drawn search field
         if (vm.libraryOps.searching) {
@@ -225,6 +236,7 @@ private fun libraryWidgets(
     vm: WinampViewModel,
     frame: WindowFrame,
     layout: LibraryLayout,
+    waveActions: YandexWaveActions,
     onRequestAccess: () -> Unit,
 ): List<Widget> {
     val s = vm.state
@@ -244,9 +256,24 @@ private fun libraryWidgets(
     val deleteLeft = left + cells.deleteLeft
 
     var downRows: List<LibraryOps.Row> = emptyList()
+    var downPanelRows: List<LibraryPanelRow> = emptyList()
+
+    fun hasSubTabs() = LibraryWavePanels.hasWaveSubTabs(ops)
+    fun hasNowStrip() = LibraryWavePanels.hasGlobalNowStrip(ops, s)
+    fun panelMode() = ops.showingActiveTrack || ops.showingWaveSettings
+    fun currentPanelRows() =
+        LibraryWavePanels.activePanelRows(
+            ops,
+            s,
+            YandexRotorSession.likedTrackIds.value,
+            YandexRotorSession.waveSettings.value,
+        )
+    fun totalRowCount() = if (panelMode()) currentPanelRows().size else ops.rows.size
+    fun visibleRowCount() =
+        (layout.visibleRows - (if (hasSubTabs()) 1 else 0) - (if (hasNowStrip()) 1 else 0)).coerceAtLeast(1)
 
     fun scrollTo(y: Float) {
-        val maxScroll = (ops.rows.size - layout.visibleRows).coerceAtLeast(0)
+        val maxScroll = (totalRowCount() - visibleRowCount()).coerceAtLeast(0)
         if (maxScroll == 0) return
         val travel = (layout.rowsH - LibraryLayout.HANDLE_H).coerceAtLeast(1)
         val frac = ((y - rowsTop - LibraryLayout.HANDLE_H / 2f) / travel).coerceIn(0f, 1f)
@@ -282,30 +309,48 @@ private fun libraryWidgets(
                 IntRect(left, rowsTop, left + layout.rowsWidth(frame), rowsBottom),
                 s,
                 layout.rowH,
-                rowAt = { y -> layout.rowAt(y, frame) },
-                rows = { ops.rows.size },
-                visibleRows = { layout.visibleRows },
+                rowAt = { y ->
+                    val listTopPx = frame.titleH + layout.rowsTop + if (hasSubTabs()) layout.rowH else 0
+                    ((y - listTopPx) / layout.rowH).toInt().coerceAtLeast(0)
+                },
+                rows = { totalRowCount() },
+                visibleRows = { visibleRowCount() },
                 scroll = { s.libraryScroll },
                 scrollTo = { s.libraryScroll = it },
                 onPress = { row, _ ->
-                    // the list as it was when the finger went down
-                    downRows = ops.rows
-                    // a section's heading is not a thing to press
-                    if (row in downRows.indices && !ops.headingAt(row)) s.libraryPressedRow = row
+                    if (panelMode()) {
+                        downPanelRows = currentPanelRows()
+                        if (row in downPanelRows.indices && downPanelRows[row].action != null) {
+                            s.libraryPressedRow = row
+                        }
+                    } else {
+                        downRows = ops.rows
+                        if (row in downRows.indices && !ops.headingAt(row)) s.libraryPressedRow = row
+                    }
                 },
                 onScrollStarted = { s.libraryPressedRow = -1 },
                 onRelease = { row, tapped ->
                     s.libraryPressedRow = -1
-                    val sameList = !ops.loading && ops.rows === downRows
-                    if (tapped && sameList) {
-                        if (ops.needsAccess) onRequestAccess() else ops.tapRow(row)
+                    if (panelMode()) {
+                        if (tapped) {
+                            downPanelRows.getOrNull(row)?.action?.let { action ->
+                                LibraryWavePanels.handlePanelTap(action, vm, waveActions)
+                            }
+                        }
+                    } else {
+                        val sameList = !ops.loading && ops.rows === downRows
+                        if (tapped && sameList) {
+                            if (ops.needsAccess) onRequestAccess() else ops.tapRow(row)
+                        }
                     }
                 },
                 onLongPress = { row ->
                     s.libraryPressedRow = -1
+                    if (panelMode()) return@rowListWidget
                     val sameList = !ops.loading && ops.rows === downRows
                     if (sameList && ops.hasMenu(row)) {
-                        val top = rowsTop + (row - s.libraryScroll) * layout.rowH
+                        val listTop = rowsTop + if (hasSubTabs()) layout.rowH else 0
+                        val top = listTop + (row - s.libraryScroll) * layout.rowH
                         s.activeMenu =
                             libraryRowMenu(
                                 ops,
@@ -313,10 +358,56 @@ private fun libraryWidgets(
                                 ops.rows[row].label,
                                 MenuAnchor(WindowStore.LIBRARY, left, top, layout.rowsWidth(frame), layout.rowH),
                                 vm.words,
+                                onLikeTrack = { waveActions.toggleLike(it) },
+                                onDislikeTrack = { waveActions.dislike(it, skipIfCurrent = false) },
                             )
                     }
                 },
                 background = true,
+            ),
+            // Native 3 Wave sub-tab widgets (СПИСОК | АКТИВНЫЙ | НАСТРОЙКИ)
+            *LibraryLayout.tabCells(listW, LibraryWavePanels.SUBTAB_LABELS.size)
+                .zip(LibraryOps.WaveSubTab.entries) { cell, subTab ->
+                    Widget(
+                        "library.wave.${subTab.name.lowercase()}",
+                        IntRect(left + cell.start, rowsTop, left + cell.end, rowsTop + layout.rowH),
+                        enabled = { hasSubTabs() },
+                        taps = Widget.Taps(onTap = { ops.selectWaveSubTab(subTab) }),
+                    )
+                }.toTypedArray(),
+            // Global Active Track persistent bottom mini-strip (visible on EVERY LIBRARY tab)
+            Widget(
+                "library.now.open",
+                IntRect(
+                    left,
+                    rowsBottom - layout.rowH,
+                    left + (listW - 2 * LibraryWavePanels.MINI_ACTION_W).coerceAtLeast(0),
+                    rowsBottom,
+                ),
+                enabled = { hasNowStrip() },
+                taps = Widget.Taps(onTap = { ops.toggleGlobalActiveTrack() }),
+            ),
+            Widget(
+                "library.now.like",
+                IntRect(
+                    left + (listW - 2 * LibraryWavePanels.MINI_ACTION_W).coerceAtLeast(0),
+                    rowsBottom - layout.rowH,
+                    left + (listW - LibraryWavePanels.MINI_ACTION_W).coerceAtLeast(0),
+                    rowsBottom,
+                ),
+                enabled = { hasNowStrip() },
+                taps = Widget.Taps(onTap = { waveActions.toggleLike(s.currentTrack) }),
+            ),
+            Widget(
+                "library.now.dislike",
+                IntRect(
+                    left + (listW - LibraryWavePanels.MINI_ACTION_W).coerceAtLeast(0),
+                    rowsBottom - layout.rowH,
+                    left + listW,
+                    rowsBottom,
+                ),
+                enabled = { hasNowStrip() },
+                taps = Widget.Taps(onTap = { waveActions.dislike(s.currentTrack, skipIfCurrent = true) }),
             ),
             // after the list: the last widget wins the hit test
             Widget(
@@ -381,9 +472,29 @@ internal fun DrawScope.drawLibraryContent(
     source: String? = null,
     /** The mark before that name, for one source on show; see [sourceChipMark]. */
     sourceMark: SourceMark? = null,
+    likedIds: Set<String> = emptySet(),
+    waveSettings: YandexWaveSettings = YandexWaveSettings(),
 ) {
     val width = layout.listWidth(frame)
     drawLibraryBands(ops, s, skin.pledit, width, layout, source != null)
+    val hasSubTabs = LibraryWavePanels.hasWaveSubTabs(ops)
+    val hasNowStrip = LibraryWavePanels.hasGlobalNowStrip(ops, s)
+    val panelRows = LibraryWavePanels.activePanelRows(ops, s, likedIds, waveSettings)
+    val currentTrack = s.currentTrack
+    val nowRawId = YandexRotorSession.rawTrackId(currentTrack)
+    val nowStripText =
+        if (hasNowStrip && currentTrack != null) {
+            val prefix = if (ops.globalActiveOpen) "◀ НАЗАД: " else "▶ "
+            val label =
+                if (currentTrack.artist.isNotBlank()) {
+                    "${currentTrack.artist} - ${currentTrack.title}"
+                } else {
+                    currentTrack.title
+                }
+            prefix + label
+        } else {
+            null
+        }
     val scene =
         LibraryRasterizer.Scene(
             revision = ops.revision,
@@ -410,6 +521,11 @@ internal fun DrawScope.drawLibraryContent(
             source = source,
             sourceMark = sourceMark,
             marks = s.sourceMarks.values,
+            waveSubTab = ops.waveSubTab.takeIf { hasSubTabs },
+            panelRows = panelRows,
+            nowStripText = nowStripText,
+            nowStripLiked = nowRawId != null && nowRawId in likedIds,
+            nowStripOpen = ops.globalActiveOpen,
         )
     drawLayer(rasterizer.top(ops, scene), 0, width, layout.rowsTop)
     drawLayer(rasterizer.rows(ops, scene), layout.rowsTop, width, layout.rowsH)
@@ -422,7 +538,9 @@ internal fun DrawScope.drawLibraryContent(
 
     // the playlist's scroll handle over plain background: the playlist's rail art is
     // part of its frame tile and cannot be drawn here
-    val maxScroll = (ops.rows.size - layout.visibleRows).coerceAtLeast(0)
+    val totalRowsForBar = if (panelRows.isNotEmpty()) panelRows.size else ops.rows.size
+    val visibleForBar = (layout.visibleRows - (if (hasSubTabs) 1 else 0) - (if (hasNowStrip) 1 else 0)).coerceAtLeast(1)
+    val maxScroll = (totalRowsForBar - visibleForBar).coerceAtLeast(0)
     val frac = if (maxScroll == 0) 0f else s.libraryScroll.toFloat() / maxScroll
     val handleY = layout.rowsTop + (frac * (layout.rowsH - LibraryLayout.HANDLE_H)).roundToInt()
     val handle =
@@ -522,6 +640,11 @@ internal class LibraryRasterizer(
         val order: Int? = null,
         /** Every source's mark, so a row's marks each take the room of the widest; see [MarkInk]. */
         val marks: Collection<SourceMark> = emptyList(),
+        val waveSubTab: LibraryOps.WaveSubTab? = null,
+        val panelRows: List<LibraryPanelRow> = emptyList(),
+        val nowStripText: String? = null,
+        val nowStripLiked: Boolean = false,
+        val nowStripOpen: Boolean = false,
     ) {
         val layout: LibraryLayout get() = LibraryLayout(visibleRows, rowH = rowH)
     }
@@ -619,6 +742,11 @@ internal class LibraryRasterizer(
                 scene.rowH,
                 scene.skinFont,
                 scene.marks.toList(),
+                scene.waveSubTab,
+                scene.panelRows,
+                scene.nowStripText,
+                scene.nowStripLiked,
+                scene.nowStripOpen,
             )
         val layout = scene.layout
         return rowsLayer.get(key) {
@@ -790,26 +918,103 @@ internal class LibraryRasterizer(
         ops: LibraryOps,
         scene: Scene,
     ) {
-        val rows = ops.rows
-        if (rows.isEmpty()) {
-            writeEmptyNote(ops, scene)
-            return
+        val hasSubTabs = scene.waveSubTab != null
+        val hasNowStrip = scene.nowStripText != null
+        if (hasSubTabs) {
+            val activeIdx = scene.waveSubTab!!.ordinal
+            LibraryLayout.tabCells(scene.width, LibraryWavePanels.SUBTAB_LABELS.size).forEachIndexed { at, cell ->
+                label(
+                    LibraryWavePanels.SUBTAB_LABELS[at],
+                    (cell.start + CELL_PAD).toFloat(),
+                    (cell.end - CELL_PAD).toFloat(),
+                    0,
+                    scene.rowH,
+                    (if (at == activeIdx) scene.style.current else scene.style.normal).toArgb(),
+                    TextLayer.Align.CENTER,
+                    TextLayer.Fit.SQUEEZE,
+                )
+            }
         }
+
+        val rowStartY = if (hasSubTabs) scene.rowH else 0
+        val listVisible = (scene.visibleRows - (if (hasSubTabs) 1 else 0) - (if (hasNowStrip) 1 else 0)).coerceAtLeast(1)
         val right = scene.width - LibraryLayout.SCROLLBAR_W - ListText.RIGHT_INSET
-        for (at in 0 until scene.visibleRows) {
-            val index = scene.scroll + at
-            val row = rows.getOrNull(index) ?: break
-            val color = if (index == scene.playingRow || ops.headingAt(index)) scene.style.current else scene.style.normal
-            row(
-                row.label,
-                row.detail,
+
+        if (scene.panelRows.isNotEmpty()) {
+            for (at in 0 until listVisible) {
+                val index = scene.scroll + at
+                val pr = scene.panelRows.getOrNull(index) ?: break
+                val color = if (pr.highlight || pr.heading) scene.style.current else scene.style.normal
+                row(
+                    pr.label,
+                    pr.detail,
+                    ListText.LEFT_INSET,
+                    right,
+                    rowStartY + at * scene.rowH,
+                    scene.rowH,
+                    color.toArgb(),
+                    emptyList(),
+                    scene.marks,
+                )
+            }
+        } else {
+            val rows = ops.rows
+            if (rows.isEmpty()) {
+                writeEmptyNote(ops, scene)
+            } else {
+                for (at in 0 until listVisible) {
+                    val index = scene.scroll + at
+                    val row = rows.getOrNull(index) ?: break
+                    val color = if (index == scene.playingRow || ops.headingAt(index)) scene.style.current else scene.style.normal
+                    row(
+                        row.label,
+                        row.detail,
+                        ListText.LEFT_INSET,
+                        right,
+                        rowStartY + at * scene.rowH,
+                        scene.rowH,
+                        color.toArgb(),
+                        row.marks,
+                        scene.marks,
+                    )
+                }
+            }
+        }
+
+        if (hasNowStrip) {
+            val stripY = (scene.visibleRows - 1) * scene.rowH
+            val actionW = LibraryWavePanels.MINI_ACTION_W
+            val likeLeft = (scene.width - 2 * actionW).coerceAtLeast(0)
+            val dislikeLeft = (scene.width - actionW).coerceAtLeast(0)
+            label(
+                scene.nowStripText!!,
                 ListText.LEFT_INSET,
-                right,
-                at * scene.rowH,
+                (likeLeft - 2).toFloat().coerceAtLeast(ListText.LEFT_INSET),
+                stripY,
                 scene.rowH,
-                color.toArgb(),
-                row.marks,
-                scene.marks,
+                scene.style.current.toArgb(),
+                TextLayer.Align.LEFT,
+                TextLayer.Fit.SQUEEZE,
+            )
+            label(
+                if (scene.nowStripLiked) "♥" else "♡",
+                (likeLeft + 1).toFloat(),
+                (dislikeLeft - 1).toFloat(),
+                stripY,
+                scene.rowH,
+                (if (scene.nowStripLiked) scene.style.current else scene.style.normal).toArgb(),
+                TextLayer.Align.CENTER,
+                TextLayer.Fit.SQUEEZE,
+            )
+            label(
+                "✕",
+                (dislikeLeft + 1).toFloat(),
+                (scene.width - 1).toFloat(),
+                stripY,
+                scene.rowH,
+                scene.style.normal.toArgb(),
+                TextLayer.Align.CENTER,
+                TextLayer.Fit.SQUEEZE,
             )
         }
     }

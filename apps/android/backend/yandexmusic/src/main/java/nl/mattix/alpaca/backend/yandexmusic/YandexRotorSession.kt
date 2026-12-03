@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.yandexapi.YandexRotorBatch
 import nl.mattix.alpaca.core.yandexapi.YandexTrack
+import nl.mattix.alpaca.core.yandexapi.YandexWaveSettings
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -27,6 +28,36 @@ object YandexRotorSession {
     private val trackBatches = ConcurrentHashMap<String, Entry>()
     private val _myWaveTracks = MutableStateFlow<List<Track>>(emptyList())
     val myWaveTracks: StateFlow<List<Track>> = _myWaveTracks.asStateFlow()
+
+    private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
+    val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
+
+    private val _waveSettings = MutableStateFlow(YandexWaveSettings())
+    val waveSettings: StateFlow<YandexWaveSettings> = _waveSettings.asStateFlow()
+
+    fun recordLikedIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        _likedTrackIds.value = _likedTrackIds.value + ids
+    }
+
+    fun setLiked(rawTrackId: String, liked: Boolean) {
+        _likedTrackIds.value =
+            if (liked) {
+                _likedTrackIds.value + rawTrackId
+            } else {
+                _likedTrackIds.value - rawTrackId
+            }
+    }
+
+    fun isLiked(rawTrackId: String): Boolean = rawTrackId in _likedTrackIds.value
+
+    fun updateWaveSettings(settings: YandexWaveSettings) {
+        _waveSettings.value = settings
+    }
+
+    fun rawTrackId(track: Track?): String? =
+        track?.id?.takeIf { it.startsWith("yandex:") }?.removePrefix("yandex:")
+
 
     fun recordBatch(
         stationId: String,

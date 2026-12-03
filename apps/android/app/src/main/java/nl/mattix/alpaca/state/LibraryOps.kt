@@ -234,6 +234,102 @@ class LibraryOps(
         revision++
     }
 
+
+    /** The three native sub-tabs inside My Wave ("Моя волна"). */
+    enum class WaveSubTab {
+        LIST,
+        ACTIVE,
+        SETTINGS,
+    }
+
+    var waveSubTab: WaveSubTab by mutableStateOf(WaveSubTab.LIST)
+        private set
+
+    /** True when the global Active Track view is opened from any non-Wave tab in LIBRARY. */
+    var globalActiveOpen: Boolean by mutableStateOf(false)
+        private set
+
+    val isMyWavePage: Boolean
+        get() = depth > 0 && header.contains("Моя волна", ignoreCase = true)
+
+    val showingActiveTrack: Boolean
+        get() = globalActiveOpen || (isMyWavePage && waveSubTab == WaveSubTab.ACTIVE)
+
+    val showingWaveSettings: Boolean
+        get() = !globalActiveOpen && isMyWavePage && waveSubTab == WaveSubTab.SETTINGS
+
+    fun selectWaveSubTab(tab: WaveSubTab) {
+        if (waveSubTab == tab && !globalActiveOpen) return
+        waveSubTab = tab
+        globalActiveOpen = false
+        state.libraryScroll = 0
+        state.librarySelected = -1
+        revision++
+    }
+
+    fun toggleGlobalActiveTrack() {
+        if (isMyWavePage && !globalActiveOpen) {
+            selectWaveSubTab(if (waveSubTab == WaveSubTab.ACTIVE) WaveSubTab.LIST else WaveSubTab.ACTIVE)
+            return
+        }
+        globalActiveOpen = !globalActiveOpen
+        state.libraryScroll = 0
+        state.librarySelected = -1
+        revision++
+    }
+
+    fun closeGlobalActiveTrack() {
+        if (!globalActiveOpen) return
+        globalActiveOpen = false
+        state.libraryScroll = 0
+        state.librarySelected = -1
+        revision++
+    }
+
+    fun trackAt(row: Int): Track? = trackIndex(row)?.let { page.tracks?.getOrNull(it) }
+
+    fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        facade.playQueue(tracks, startIndex.coerceIn(0, tracks.lastIndex))
+    }
+
+    fun replaceMyWaveTracks(incoming: List<Track>) {
+        if (incoming.isEmpty()) return
+        val current = page
+        if (!current.header.contains("Моя волна", ignoreCase = true)) return
+        val newRows =
+            incoming.mapIndexed { offset, track ->
+                val number = offset + 1
+                val title = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
+                val sec = (track.durationMs / 1000L).toInt().coerceAtLeast(0)
+                val dur = if (sec > 0) "%d:%02d".format(sec / 60, sec % 60) else ""
+                Row("$number. $title", detail = dur)
+            }
+        val totalSec = incoming.sumOf { (it.durationMs / 1000L).coerceAtLeast(0L) }
+        val totalStr = "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+        val updatedStatus = "${words.plural(R.plurals.library_count_tracks, incoming.size)} · $totalStr"
+        page =
+            LibraryPage(
+                header = current.header,
+                status = updatedStatus,
+                rows = newRows,
+                open = current.open,
+                tracksOf = current.tracksOf,
+                saved = current.saved,
+                savedName = current.savedName,
+                tracks = incoming,
+                firstTrack = 0,
+                headings = emptySet(),
+                readout = current.readout,
+                empty = current.empty,
+                retry = current.retry,
+                incomplete = current.incomplete,
+            )
+        state.libraryScroll = 0
+        state.librarySelected = -1
+        revision++
+    }
+
     /** Whether this page stands for a fetch the source could not answer; a tap retries it. */
     val unreachable: Boolean get() = page.retry != null
 
@@ -307,6 +403,8 @@ class LibraryOps(
      * that takes long over one tab does not keep the listener from the others.
      */
     fun switchCategory(target: Category) {
+        globalActiveOpen = false
+        waveSubTab = WaveSubTab.LIST
         if (target == category && home && target != Category.FIND) return
         val leaving = category
         // the active tab while deep goes back to its root, so its place is not kept; nor is
@@ -872,6 +970,11 @@ class LibraryOps(
 
     fun up() {
         if (loading) return
+        if (globalActiveOpen) {
+            closeGlobalActiveTrack()
+            return
+        }
+        waveSubTab = WaveSubTab.LIST
         val crumb = crumbs.removeLastOrNull() ?: return
         abandonLoad()
         val question = crumb.query
@@ -1075,7 +1178,7 @@ class LibraryOps(
         }
     }
 
-    private fun showFlash(text: String) {
+    fun showFlash(text: String) {
         val stamp = ++flashes
         flash = text
         scope.launch {

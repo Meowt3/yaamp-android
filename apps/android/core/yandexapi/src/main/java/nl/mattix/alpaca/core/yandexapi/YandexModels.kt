@@ -72,3 +72,33 @@ data class YandexRotorBatch(
     val batchId: String,
     val tracks: List<YandexTrack>,
 )
+
+data class YandexWaveSettings(
+    val moodEnergy: String = "all",
+    val diversity: String = "default",
+    val language: String = "any",
+) {
+    companion object {
+        val MOOD_OPTIONS =
+            listOf(
+                "all" to "Любое",
+                "active" to "Бодрое",
+                "fun" to "Весёлое",
+                "calm" to "Спокойное",
+                "sad" to "Грустное",
+            )
+        val DIVERSITY_OPTIONS =
+            listOf(
+                "default" to "Смешанное",
+                "favorite" to "Любимое",
+                "discover" to "Незнакомое",
+                "popular" to "Популярное",
+            )
+        val LANGUAGE_OPTIONS =
+            listOf(
+                "any" to "Любой",
+                "russian" to "Русский",
+                "not-russian" to "Иностранный",
+            )
+    }
+}

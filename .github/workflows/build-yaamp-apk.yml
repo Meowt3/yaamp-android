@@ -18,7 +18,7 @@ jobs:
       run:
         working-directory: apps/android
     env:
-      RELEASE_TAG: v0.4.0
+      RELEASE_TAG: v0.5.0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,14 +97,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'NOTES_EOF' > release-notes.md
-          Release v0.4.0 of **yaamp-android** (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
+          Release v0.5.0 of **yaamp-android** (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
 
           ### Что нового
-          - **Растягиваемый комбинированный виджет** с настраиваемыми блоками (Плеер, Яндекс Музыка с вкладками Моя волна / Лайки / Чарт, Плейлист) и выбором их порядка в настройках виджета
-          - **Сцепление блока Яндекс Музыки (`LibraryWindow`)** с главным окном, EQ, PL и визуализатором через `DockGroup` / `WindowSnap` / `carryDockedBelow`
-          - **Бесконечная «Моя волна»** с автоподгрузкой следующих треков (исправлено зависание после 5-го трека)
-          - **Официальная иконка Yaamp** и полное переименование проекта в `yaamp`
-          - **Подписанные Release-сборки** для `arm64-v8a`, `x86_64`, `universal` и Android Auto
+          - **3 нативные подвкладки в «Моей волне»** внутри окна `LIBRARY` в стиле скина Winamp: **СПИСОК** (автодогрузка батчей), **АКТИВНЫЙ** (лайк `♥`, дизлайк `✕` + пропуск, `▶|`, формат/битрейт), **НАСТРОЙКИ** (`moodEnergy`, `diversity`, `language` через Rotor `settings2`)
+          - **Глобальная полоса активного трека** внизу `LIBRARY` во всех вкладках (`ARTISTS`, `ALBUMS`, `LISTS`, `RADIO`, `FIND`) с быстрыми кнопками `♥` / `✕` и открытием карточки активного трека из любого раздела
+          - **Обратная связь Яндекс Музыки**: реальные запросы `like` / `unlike` / `dislike` в профиль и Rotor `feedback` + пункты лайк/дизлайк в долгом нажатии на любой трек
+          - **Постоянная подпись релизов + авторост `versionCode` (1800)**: начиная с `v0.5.0`, все следующие обновления будут ставиться поверх без удаления приложения
           NOTES_EOF
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-apks/*.apk --clobber

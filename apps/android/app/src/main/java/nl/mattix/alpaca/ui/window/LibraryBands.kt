@@ -40,7 +40,36 @@ internal fun DrawScope.drawLibraryBands(
         fill(band, width - LibraryLayout.SOURCE_CELL_W, layout.headerTop, width, layout.barH)
     }
 
-    drawRowBands(ops, s, band, width, layout)
+    val hasSubTabs = LibraryWavePanels.hasWaveSubTabs(ops)
+    val hasNowStrip = LibraryWavePanels.hasGlobalNowStrip(ops, s)
+    if (hasSubTabs) {
+        val subCells = LibraryLayout.tabCells(width, LibraryWavePanels.SUBTAB_LABELS.size)
+        val subTabs = LibraryOps.WaveSubTab.entries
+        subCells.zip(subTabs) { cell, subTab ->
+            val widgetId = "library.wave.${subTab.name.lowercase()}"
+            if (subTab == ops.waveSubTab || s.pressedWidget == widgetId) {
+                fill(band, cell.start, layout.rowsTop, cell.end, layout.rowH)
+            }
+        }
+        fill(band, 0, layout.rowsTop + layout.rowH - LibraryLayout.RULE_H, width, LibraryLayout.RULE_H)
+    }
+    drawRowBands(ops, s, band, width, layout, hasSubTabs, hasNowStrip)
+    if (hasNowStrip) {
+        val stripTop = layout.rowsBottom - layout.rowH
+        fill(band, 0, stripTop, width, LibraryLayout.RULE_H)
+        val actionW = LibraryWavePanels.MINI_ACTION_W
+        val likeLeft = (width - 2 * actionW).coerceAtLeast(0)
+        val dislikeLeft = (width - actionW).coerceAtLeast(0)
+        if (ops.globalActiveOpen || s.pressedWidget == "library.now.open") {
+            fill(band, 0, stripTop + LibraryLayout.RULE_H, likeLeft, layout.rowH - LibraryLayout.RULE_H)
+        }
+        if (s.pressedWidget == "library.now.like") {
+            fill(band, likeLeft, stripTop + LibraryLayout.RULE_H, dislikeLeft, layout.rowH - LibraryLayout.RULE_H)
+        }
+        if (s.pressedWidget == "library.now.dislike") {
+            fill(band, dislikeLeft, stripTop + LibraryLayout.RULE_H, width, layout.rowH - LibraryLayout.RULE_H)
+        }
+    }
     if (ops.canPlayPage) drawBarBands(ops, s, band, width, layout)
     if (ops.canOrder && s.pressedWidget == "library.order") {
         fill(band, width - LibraryLayout.ORDER_CELL_W, layout.barTop, width, layout.barH)
@@ -54,16 +83,38 @@ private fun DrawScope.drawRowBands(
     band: Color,
     width: Int,
     layout: LibraryLayout,
+    hasSubTabs: Boolean,
+    hasNowStrip: Boolean,
 ) {
     val rowsW = width - LibraryLayout.SCROLLBAR_W
-    for (at in 0 until layout.visibleRows) {
+    val listTop = layout.rowsTop + if (hasSubTabs) layout.rowH else 0
+    val listVisible = (layout.visibleRows - (if (hasSubTabs) 1 else 0) - (if (hasNowStrip) 1 else 0)).coerceAtLeast(1)
+    val panelMode = ops.showingActiveTrack || ops.showingWaveSettings
+    val panelRows =
+        if (panelMode) {
+            LibraryWavePanels.activePanelRows(
+                ops,
+                s,
+                nl.mattix.alpaca.backend.yandexmusic.YandexRotorSession.likedTrackIds.value,
+                nl.mattix.alpaca.backend.yandexmusic.YandexRotorSession.waveSettings.value,
+            )
+        } else {
+            emptyList()
+        }
+    val totalRows = if (panelMode) panelRows.size else ops.rows.size
+    for (at in 0 until listVisible) {
         val index = s.libraryScroll + at
-        if (index >= ops.rows.size) break
-        val top = layout.rowsTop + at * layout.rowH
-        val banded = index == s.librarySelected || index == s.libraryPressedRow || index in ops.chosen
+        if (index >= totalRows) break
+        val top = listTop + at * layout.rowH
+        val banded =
+            if (panelMode) {
+                index == s.libraryPressedRow
+            } else {
+                index == s.librarySelected || index == s.libraryPressedRow || index in ops.chosen
+            }
         if (banded) fill(band, 0, top, rowsW, layout.rowH)
-        // a section's heading stands on a rule, as the header does
-        if (ops.headingAt(index)) fill(band, 0, top + layout.rowH - LibraryLayout.RULE_H, rowsW, LibraryLayout.RULE_H)
+        val isHeading = if (panelMode) panelRows[index].heading else ops.headingAt(index)
+        if (isHeading) fill(band, 0, top + layout.rowH - LibraryLayout.RULE_H, rowsW, LibraryLayout.RULE_H)
     }
 }
 
