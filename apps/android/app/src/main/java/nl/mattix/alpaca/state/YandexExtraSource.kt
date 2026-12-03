@@ -37,6 +37,7 @@ class YandexExtraSource : ExtraSource {
         val app = context.applicationContext
         return YandexMusicBackend.create(app, scope) { newTracks ->
             PlaybackRoot.backend(app).enqueue(newTracks)
+            nl.mattix.andamp.widget.MainWindowWidget.refresh(app)
         }
     }
 

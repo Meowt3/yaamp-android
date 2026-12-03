@@ -441,6 +441,10 @@ class WinampState {
      */
     val windowHandles = androidx.compose.runtime.mutableStateMapOf<String, Int>()
 
+    /** Live synchronous drag delta applied to Compose windows docked to MAIN during a walkit drag (0-frame lag). */
+    var walCarryDelta by mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero)
+    var walCarriedIds by mutableStateOf<Set<String>>(emptySet())
+
     /**
      * What a window may dock against: every other window on screen, except the ones it is
      * carrying, whose rectangles lag a frame behind during the drag.

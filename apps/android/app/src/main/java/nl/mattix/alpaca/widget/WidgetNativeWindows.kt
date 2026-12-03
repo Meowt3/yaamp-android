@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
@@ -30,24 +29,20 @@ import kotlin.math.roundToInt
 
 /**
  * Renders the native LIBRARY, PLAYLIST, and EQ windows directly from the main player's own
- * skin engine ([frameFor], [Skin.pledit], [WalStill]) into bitmaps for the home screen widget,
- * returning exact tap target rectangles in widget pixels.
+ * skin engine ([frameFor], [Skin.pledit], [WalStill]) into bitmaps for the home screen widget.
+ * For LIBRARY and PLAYLIST, returns the exact [listRect] hole where the static finger-scrollable
+ * ListView sits seamlessly on top of [Skin.pledit]'s background.
  */
 internal object WidgetNativeWindows {
-    const val MAX_TAP_ROWS = 10
-
     data class RenderedBlock(
         val bitmap: Bitmap,
         val widthPx: Int,
         val heightPx: Int,
         val tabRects: List<WidgetLayout.Rect> = emptyList(),
         val headerRect: WidgetLayout.Rect? = null,
-        val rowRects: List<WidgetLayout.Rect> = emptyList(),
-        val scrollUpRect: WidgetLayout.Rect? = null,
-        val scrollDownRect: WidgetLayout.Rect? = null,
+        val listRect: WidgetLayout.Rect? = null,
         val playRect: WidgetLayout.Rect? = null,
         val addRect: WidgetLayout.Rect? = null,
-        val visibleRows: Int = 0,
     )
 
     fun renderEq(
@@ -77,17 +72,12 @@ internal object WidgetNativeWindows {
         val frame = frameFor(skin)
         val rowH = LibraryLayout.ROW_H
         val targetVirtualH = (targetHeightPx / layout.factor).roundToInt()
-        val maxRows =
-            ((targetVirtualH - frame.chromeH - LibraryLayout.furnitureH(rowH)) / rowH)
-                .coerceIn(3, MAX_TAP_ROWS)
-        val libLayout = LibraryLayout(visibleRows = maxRows, width = MAIN_W, rowH = rowH)
-        val virtualW = libLayout.width
-        val virtualH = libLayout.height(frame)
+        val rows = ((targetVirtualH - frame.chromeH - LibraryLayout.furnitureH(rowH)) / rowH).coerceAtLeast(3)
+        val libLayout = LibraryLayout(visibleRows = rows, width = MAIN_W, rowH = rowH)
         val page = WidgetTrackCache.page
-        val playingId = runCatching { PlaybackRoot.backend(context).state.value.currentTrack?.id }.getOrNull()
 
         val bitmap =
-            renderSkinnedListWindow(
+            renderSkinnedChrome(
                 context = context,
                 skin = skin,
                 title = LibraryLayout.TITLE,
@@ -96,16 +86,8 @@ internal object WidgetNativeWindows {
                 tabs = WidgetTrackCache.TABS,
                 activeTab = page.activeTab,
                 headerText = if (page.canGoBack) "..  ${page.header}" else page.header,
-                rows = page.rows.drop(page.scroll).take(maxRows),
-                playingTrackId = playingId,
                 statusText = page.status,
                 showPlayAdd = true,
-                scrollFraction =
-                    if (page.rows.size > maxRows) {
-                        page.scroll.toFloat() / (page.rows.size - maxRows)
-                    } else {
-                        0f
-                    },
             )
 
         val f = layout.factor
@@ -118,18 +100,10 @@ internal object WidgetNativeWindows {
             )
 
         val listW = libLayout.listWidth(frame)
-        val rowsW = libLayout.rowsWidth(frame)
         val tabCells = LibraryLayout.tabCells(listW, WidgetTrackCache.TABS.size)
         val tabRects = tabCells.map { c -> toPx(frame.leftW + c.start, frame.titleH, c.end - c.start, rowH) }
         val headerRect = toPx(frame.leftW, frame.titleH + libLayout.headerTop, listW, rowH)
-        val rowRects =
-            (0 until maxRows).map { i ->
-                toPx(frame.leftW, frame.titleH + libLayout.rowsTop + i * rowH, rowsW, rowH)
-            }
-        val scrollX = frame.leftW + rowsW
-        val scrollHalfH = (libLayout.rowsH / 2).coerceAtLeast(rowH)
-        val scrollUpRect = toPx(scrollX, frame.titleH + libLayout.rowsTop, LibraryLayout.SCROLLBAR_W + 6, scrollHalfH)
-        val scrollDownRect = toPx(scrollX, frame.titleH + libLayout.rowsTop + scrollHalfH, LibraryLayout.SCROLLBAR_W + 6, libLayout.rowsH - scrollHalfH)
+        val listRect = toPx(frame.leftW, frame.titleH + libLayout.rowsTop, listW, libLayout.rowsH)
         val barCells = LibraryLayout.BarCells(listW)
         val playRect = toPx(frame.leftW + barCells.playLeft, frame.titleH + libLayout.barTop, barCells.addLeft - barCells.playLeft, libLayout.barH)
         val addRect = toPx(frame.leftW + barCells.addLeft, frame.titleH + libLayout.barTop, listW - barCells.addLeft, libLayout.barH)
@@ -140,12 +114,9 @@ internal object WidgetNativeWindows {
             heightPx = bitmap.height,
             tabRects = tabRects,
             headerRect = headerRect,
-            rowRects = rowRects,
-            scrollUpRect = scrollUpRect,
-            scrollDownRect = scrollDownRect,
+            listRect = listRect,
             playRect = playRect,
             addRect = addRect,
-            visibleRows = maxRows,
         )
     }
 
@@ -158,32 +129,15 @@ internal object WidgetNativeWindows {
         val frame = frameFor(skin)
         val rowH = LibraryLayout.ROW_H
         val targetVirtualH = (targetHeightPx / layout.factor).roundToInt()
-        val maxRows =
-            ((targetVirtualH - frame.chromeH - LibraryLayout.furnitureH(rowH)) / rowH)
-                .coerceIn(3, MAX_TAP_ROWS)
-        val libLayout = LibraryLayout(visibleRows = maxRows, width = MAIN_W, rowH = rowH)
+        val rows = ((targetVirtualH - frame.chromeH - LibraryLayout.furnitureH(rowH)) / rowH).coerceAtLeast(3)
+        val libLayout = LibraryLayout(visibleRows = rows, width = MAIN_W, rowH = rowH)
 
-        val backendState = runCatching { PlaybackRoot.backend(context).state.value }.getOrNull()
-        val queue = backendState?.queue.orEmpty()
-        val curIdx = backendState?.currentIndex ?: -1
-        val start = (curIdx - 2).coerceAtLeast(0).coerceAtMost((queue.size - maxRows).coerceAtLeast(0))
-        val rows =
-            if (queue.isEmpty()) {
-                listOf(WidgetTrackCache.Row("Плейлист пуст"))
-            } else {
-                queue.subList(start, (start + maxRows).coerceAtMost(queue.size)).mapIndexed { i, t ->
-                    val num = start + i + 1
-                    val title = if (t.artist.isNotBlank()) "${t.artist} - ${t.title}" else t.title
-                    val sec = (t.durationMs / 1000L).toInt().coerceAtLeast(0)
-                    val dur = if (sec > 0) "%d:%02d".format(sec / 60, sec % 60) else ""
-                    WidgetTrackCache.Row("$num. $title", dur, t.id)
-                }
-            }
+        val queue = runCatching { PlaybackRoot.backend(context).state.value.queue }.getOrDefault(emptyList())
         val totalSec = queue.sumOf { (it.durationMs / 1000L).coerceAtLeast(0L) }
         val status = "${queue.size} TRACKS  %d:%02d".format(totalSec / 60L, totalSec % 60L)
 
         val bitmap =
-            renderSkinnedListWindow(
+            renderSkinnedChrome(
                 context = context,
                 skin = skin,
                 title = "PLAYLIST",
@@ -192,35 +146,29 @@ internal object WidgetNativeWindows {
                 tabs = emptyList(),
                 activeTab = -1,
                 headerText = "PLAYLIST (${queue.size})",
-                rows = rows,
-                playingTrackId = backendState?.currentTrack?.id,
                 statusText = status,
                 showPlayAdd = false,
-                scrollFraction = if (queue.size > maxRows) start.toFloat() / (queue.size - maxRows) else 0f,
             )
 
         val f = layout.factor
-        val rowsW = libLayout.rowsWidth(frame)
-        val rowRects =
-            (0 until maxRows).map { i ->
-                WidgetLayout.Rect(
-                    ((frame.leftW) * f).roundToInt(),
-                    ((frame.titleH + libLayout.rowsTop + i * rowH) * f).roundToInt(),
-                    (rowsW * f).roundToInt().coerceAtLeast(1),
-                    (rowH * f).roundToInt().coerceAtLeast(1),
-                )
-            }
+        val listW = libLayout.listWidth(frame)
+        val listRect =
+            WidgetLayout.Rect(
+                (frame.leftW * f).roundToInt(),
+                ((frame.titleH + libLayout.rowsTop) * f).roundToInt(),
+                (listW * f).roundToInt().coerceAtLeast(1),
+                (libLayout.rowsH * f).roundToInt().coerceAtLeast(1),
+            )
         return RenderedBlock(
             bitmap = bitmap,
             widthPx = bitmap.width,
             heightPx = bitmap.height,
-            rowRects = rowRects,
-            visibleRows = maxRows,
+            listRect = listRect,
         )
     }
 
     @Suppress("LongParameterList")
-    private fun renderSkinnedListWindow(
+    private fun renderSkinnedChrome(
         context: Context,
         skin: Skin,
         title: String,
@@ -229,11 +177,8 @@ internal object WidgetNativeWindows {
         tabs: List<String>,
         activeTab: Int,
         headerText: String,
-        rows: List<WidgetTrackCache.Row>,
-        playingTrackId: String?,
         statusText: String,
         showPlayAdd: Boolean,
-        scrollFraction: Float,
     ): Bitmap {
         val frame = frameFor(skin)
         val virtualW = libLayout.width
@@ -241,7 +186,6 @@ internal object WidgetNativeWindows {
         val outW = layout.widthPx
         val outH = (virtualH * layout.factor).roundToInt().coerceAtLeast(1)
 
-        // 1. Render the EXACT native GEN.BMP / PLEDIT.BMP frame at 1x via Compose CanvasDrawScope
         val chrome1x = ImageBitmap(virtualW, virtualH)
         CanvasDrawScope().draw(
             Density(1f),
@@ -258,7 +202,6 @@ internal object WidgetNativeWindows {
         val sy = outH.toFloat() / virtualH
         canvas.drawBitmap(chrome1x.asAndroidBitmap(), Matrix().apply { setScale(sx, sy) }, Paint().apply { isFilterBitmap = false })
 
-        // 2. Draw native PLEDIT.TXT content inside the frame hole at full crisp widget resolution
         val style = skin.pledit
         val bgColor = style.normalBg.toArgb()
         val selBgColor = style.selectedBg.toArgb()
@@ -269,7 +212,6 @@ internal object WidgetNativeWindows {
         val holeLeft = frame.leftW * sx
         val holeTop = frame.titleH * sy
         val listW = libLayout.listWidth(frame)
-        val rowsW = libLayout.rowsWidth(frame)
         val holeRight = (frame.leftW + listW) * sx
         val holeBottom = (frame.titleH + libLayout.contentH) * sy
 
@@ -291,14 +233,14 @@ internal object WidgetNativeWindows {
             }
         val rulePaint = Paint().apply { color = ruleColor }
 
-        fun drawCenteredText(text: String, leftPx: Float, topPx: Float, widthPx: Float, heightPx: Float, paint: Paint) {
+        fun drawCentered(text: String, leftPx: Float, topPx: Float, widthPx: Float, heightPx: Float, paint: Paint) {
             val fm = paint.fontMetrics
             val baseline = topPx + (heightPx - fm.bottom - fm.top) / 2f
             val tw = paint.measureText(text)
             canvas.drawText(text, leftPx + (widthPx - tw) / 2f, baseline, paint)
         }
 
-        fun drawLeftText(text: String, leftPx: Float, topPx: Float, maxW: Float, heightPx: Float, paint: Paint) {
+        fun drawLeft(text: String, leftPx: Float, topPx: Float, maxW: Float, heightPx: Float, paint: Paint) {
             if (maxW <= 4f) return
             val fm = paint.fontMetrics
             val baseline = topPx + (heightPx - fm.bottom - fm.top) / 2f
@@ -306,7 +248,6 @@ internal object WidgetNativeWindows {
             canvas.drawText(clipped, leftPx, baseline, paint)
         }
 
-        // Tabs strip (ARTISTS | ALBUMS | LISTS | RADIO | FIND)
         if (tabs.isNotEmpty()) {
             val cells = LibraryLayout.tabCells(listW, tabs.size)
             cells.forEachIndexed { idx, cell ->
@@ -321,54 +262,19 @@ internal object WidgetNativeWindows {
                 } else {
                     tabPaint.color = normalColor
                 }
-                drawCenteredText(tabs[idx], l, t, r - l, b - t, tabPaint)
+                drawCentered(tabs[idx], l, t, r - l, b - t, tabPaint)
             }
             val ruleY = holeTop + libLayout.rowH * sy
             canvas.drawRect(holeLeft, ruleY, holeRight, ruleY + sy, rulePaint)
         }
 
-        // Header bar (.. ⚡ МОЯ ВОЛНА)
         val hdrTop = holeTop + libLayout.headerTop * sy
         val hdrH = libLayout.rowH * sy
         textPaint.color = currentColor
-        drawLeftText(headerText.uppercase(), holeLeft + 3f * sx, hdrTop, (listW - 6) * sx, hdrH, textPaint)
+        drawLeft(headerText.uppercase(), holeLeft + 3f * sx, hdrTop, (listW - 6) * sx, hdrH, textPaint)
         val hdrRuleY = hdrTop + hdrH
         canvas.drawRect(holeLeft, hdrRuleY, holeRight, hdrRuleY + sy, rulePaint)
 
-        // Track rows
-        val rowsTopPx = holeTop + libLayout.rowsTop * sy
-        val rowHPx = libLayout.rowH * sy
-        val rowsRightPx = (frame.leftW + rowsW) * sx
-        rows.forEachIndexed { i, row ->
-            val top = rowsTopPx + i * rowHPx
-            val active = playingTrackId != null && row.trackId == playingTrackId
-            if (active) {
-                fillPaint.color = selBgColor
-                canvas.drawRect(holeLeft, top, rowsRightPx, top + rowHPx, fillPaint)
-            }
-            textPaint.color = if (active) currentColor else normalColor
-            val durW = if (row.duration.isNotBlank()) textPaint.measureText(row.duration) + 6f * sx else 0f
-            drawLeftText(row.label, holeLeft + 3f * sx, top, (rowsRightPx - holeLeft) - durW - 4f * sx, rowHPx, textPaint)
-            if (row.duration.isNotBlank()) {
-                val fm = textPaint.fontMetrics
-                val baseline = top + (rowHPx - fm.bottom - fm.top) / 2f
-                val tw = textPaint.measureText(row.duration)
-                canvas.drawText(row.duration, rowsRightPx - tw - 2f * sx, baseline, textPaint)
-            }
-        }
-
-        // Scrollbar track & thumb
-        val sbLeft = rowsRightPx + 1f * sx
-        val sbRight = holeRight - 1f * sx
-        val sbH = libLayout.rowsH * sy
-        fillPaint.color = blend(normalColor, bgColor, 0.14f)
-        canvas.drawRect(sbLeft, rowsTopPx, sbRight, rowsTopPx + sbH, fillPaint)
-        val thumbH = (sbH * 0.25f).coerceAtLeast(10f * sy)
-        val thumbTop = rowsTopPx + ((sbH - thumbH) * scrollFraction.coerceIn(0f, 1f))
-        fillPaint.color = blend(normalColor, bgColor, 0.55f)
-        canvas.drawRect(sbLeft, thumbTop, sbRight, thumbTop + thumbH, fillPaint)
-
-        // Bottom bar (N TRACKS  MM:SS   PLAY  ADD)
         val barRuleY = holeTop + libLayout.rowsBottom * sy
         canvas.drawRect(holeLeft, barRuleY, holeRight, barRuleY + sy, rulePaint)
         val barTop = holeTop + libLayout.barTop * sy
@@ -376,10 +282,10 @@ internal object WidgetNativeWindows {
         tabPaint.color = normalColor
         val barCells = LibraryLayout.BarCells(listW)
         val statusMaxW = if (showPlayAdd) (barCells.playLeft - 4) * sx else (listW - 6) * sx
-        drawLeftText(statusText, holeLeft + 3f * sx, barTop, statusMaxW, barH, tabPaint)
+        drawLeft(statusText, holeLeft + 3f * sx, barTop, statusMaxW, barH, tabPaint)
         if (showPlayAdd) {
-            drawCenteredText("PLAY", (frame.leftW + barCells.playLeft) * sx, barTop, (barCells.addLeft - barCells.playLeft) * sx, barH, tabPaint)
-            drawCenteredText("ADD", (frame.leftW + barCells.addLeft) * sx, barTop, (listW - barCells.addLeft) * sx, barH, tabPaint)
+            drawCentered("PLAY", (frame.leftW + barCells.playLeft) * sx, barTop, (barCells.addLeft - barCells.playLeft) * sx, barH, tabPaint)
+            drawCentered("ADD", (frame.leftW + barCells.addLeft) * sx, barTop, (listW - barCells.addLeft) * sx, barH, tabPaint)
         }
 
         return out

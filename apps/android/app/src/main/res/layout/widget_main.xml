@@ -1,15 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  The player is one image, rendered off-screen by WidgetRender; centerInside so
-  a bitmap that fits is not scaled and one that does not is shrunk, not cropped.
-
-  RemoteViews cannot hit-test a bitmap, so the controls are transparent views
-  laid over the picture and moved into place at runtime (WidgetButtons,
-  WidgetSliders). Their ids have to exist at compile time, so they are listed
-  here. They are ImageViews with no image because RemoteViews does not inflate a
-  plain View. They sit after the image, so they are above it and take their own
-  taps.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -18,39 +7,73 @@
     android:gravity="center">
 
     <FrameLayout
-        android:id="@+id/widget_slot_top"
+        android:id="@+id/widget_slot_top0"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
         android:visibility="gone">
 
         <ImageView
-            android:id="@+id/widget_top_image"
+            android:id="@+id/widget_top0_image"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:scaleType="fitXY"
             android:contentDescription="Attached window" />
 
-        <ImageView android:id="@+id/widget_top_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
-        <ImageView android:id="@+id/widget_top_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
-        <ImageView android:id="@+id/widget_top_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
-        <ImageView android:id="@+id/widget_top_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
-        <ImageView android:id="@+id/widget_top_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
-        <ImageView android:id="@+id/widget_top_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
-        <ImageView android:id="@+id/widget_top_row_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 0" />
-        <ImageView android:id="@+id/widget_top_row_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 1" />
-        <ImageView android:id="@+id/widget_top_row_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 2" />
-        <ImageView android:id="@+id/widget_top_row_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 3" />
-        <ImageView android:id="@+id/widget_top_row_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 4" />
-        <ImageView android:id="@+id/widget_top_row_5" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 5" />
-        <ImageView android:id="@+id/widget_top_row_6" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 6" />
-        <ImageView android:id="@+id/widget_top_row_7" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 7" />
-        <ImageView android:id="@+id/widget_top_row_8" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 8" />
-        <ImageView android:id="@+id/widget_top_row_9" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 9" />
-        <ImageView android:id="@+id/widget_top_scroll_up" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Scroll up" />
-        <ImageView android:id="@+id/widget_top_scroll_down" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Scroll down" />
-        <ImageView android:id="@+id/widget_top_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
-        <ImageView android:id="@+id/widget_top_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
+        <ListView
+            android:id="@+id/widget_top0_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#00000000"
+            android:cacheColorHint="#00000000"
+            android:divider="#00000000"
+            android:dividerHeight="0dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
+
+        <ImageView android:id="@+id/widget_top0_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
+        <ImageView android:id="@+id/widget_top0_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
+        <ImageView android:id="@+id/widget_top0_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
+        <ImageView android:id="@+id/widget_top0_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
+        <ImageView android:id="@+id/widget_top0_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
+        <ImageView android:id="@+id/widget_top0_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
+        <ImageView android:id="@+id/widget_top0_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
+        <ImageView android:id="@+id/widget_top0_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_top1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_top1_image"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:scaleType="fitXY"
+            android:contentDescription="Attached window" />
+
+        <ListView
+            android:id="@+id/widget_top1_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#00000000"
+            android:cacheColorHint="#00000000"
+            android:divider="#00000000"
+            android:dividerHeight="0dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
+
+        <ImageView android:id="@+id/widget_top1_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
+        <ImageView android:id="@+id/widget_top1_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
+        <ImageView android:id="@+id/widget_top1_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
+        <ImageView android:id="@+id/widget_top1_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
+        <ImageView android:id="@+id/widget_top1_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
+        <ImageView android:id="@+id/widget_top1_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
+        <ImageView android:id="@+id/widget_top1_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
+        <ImageView android:id="@+id/widget_top1_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
     </FrameLayout>
 
     <!--
@@ -215,38 +238,107 @@
 
     </FrameLayout>
     <FrameLayout
-        android:id="@+id/widget_slot_bot"
+        android:id="@+id/widget_slot_bot0"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
         android:visibility="gone">
 
         <ImageView
-            android:id="@+id/widget_bot_image"
+            android:id="@+id/widget_bot0_image"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:scaleType="fitXY"
             android:contentDescription="Attached window" />
 
-        <ImageView android:id="@+id/widget_bot_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
-        <ImageView android:id="@+id/widget_bot_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
-        <ImageView android:id="@+id/widget_bot_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
-        <ImageView android:id="@+id/widget_bot_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
-        <ImageView android:id="@+id/widget_bot_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
-        <ImageView android:id="@+id/widget_bot_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
-        <ImageView android:id="@+id/widget_bot_row_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 0" />
-        <ImageView android:id="@+id/widget_bot_row_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 1" />
-        <ImageView android:id="@+id/widget_bot_row_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 2" />
-        <ImageView android:id="@+id/widget_bot_row_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 3" />
-        <ImageView android:id="@+id/widget_bot_row_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 4" />
-        <ImageView android:id="@+id/widget_bot_row_5" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 5" />
-        <ImageView android:id="@+id/widget_bot_row_6" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 6" />
-        <ImageView android:id="@+id/widget_bot_row_7" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 7" />
-        <ImageView android:id="@+id/widget_bot_row_8" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 8" />
-        <ImageView android:id="@+id/widget_bot_row_9" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Row 9" />
-        <ImageView android:id="@+id/widget_bot_scroll_up" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Scroll up" />
-        <ImageView android:id="@+id/widget_bot_scroll_down" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Scroll down" />
-        <ImageView android:id="@+id/widget_bot_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
-        <ImageView android:id="@+id/widget_bot_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
+        <ListView
+            android:id="@+id/widget_bot0_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#00000000"
+            android:cacheColorHint="#00000000"
+            android:divider="#00000000"
+            android:dividerHeight="0dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
+
+        <ImageView android:id="@+id/widget_bot0_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
+        <ImageView android:id="@+id/widget_bot0_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
+        <ImageView android:id="@+id/widget_bot0_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
+        <ImageView android:id="@+id/widget_bot0_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
+        <ImageView android:id="@+id/widget_bot0_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
+        <ImageView android:id="@+id/widget_bot0_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
+        <ImageView android:id="@+id/widget_bot0_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
+        <ImageView android:id="@+id/widget_bot0_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_bot1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_bot1_image"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:scaleType="fitXY"
+            android:contentDescription="Attached window" />
+
+        <ListView
+            android:id="@+id/widget_bot1_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#00000000"
+            android:cacheColorHint="#00000000"
+            android:divider="#00000000"
+            android:dividerHeight="0dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
+
+        <ImageView android:id="@+id/widget_bot1_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
+        <ImageView android:id="@+id/widget_bot1_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
+        <ImageView android:id="@+id/widget_bot1_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
+        <ImageView android:id="@+id/widget_bot1_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
+        <ImageView android:id="@+id/widget_bot1_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
+        <ImageView android:id="@+id/widget_bot1_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
+        <ImageView android:id="@+id/widget_bot1_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
+        <ImageView android:id="@+id/widget_bot1_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_bot2"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_bot2_image"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:scaleType="fitXY"
+            android:contentDescription="Attached window" />
+
+        <ListView
+            android:id="@+id/widget_bot2_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#00000000"
+            android:cacheColorHint="#00000000"
+            android:divider="#00000000"
+            android:dividerHeight="0dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
+
+        <ImageView android:id="@+id/widget_bot2_tab_0" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 0" />
+        <ImageView android:id="@+id/widget_bot2_tab_1" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 1" />
+        <ImageView android:id="@+id/widget_bot2_tab_2" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 2" />
+        <ImageView android:id="@+id/widget_bot2_tab_3" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 3" />
+        <ImageView android:id="@+id/widget_bot2_tab_4" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Tab 4" />
+        <ImageView android:id="@+id/widget_bot2_header" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Header" />
+        <ImageView android:id="@+id/widget_bot2_play" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Play list" />
+        <ImageView android:id="@+id/widget_bot2_add" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="Add list" />
     </FrameLayout>
 </LinearLayout>

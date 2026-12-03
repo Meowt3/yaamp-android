@@ -18,7 +18,7 @@ jobs:
       run:
         working-directory: apps/android
     env:
-      RELEASE_TAG: v0.3.0
+      RELEASE_TAG: v0.4.0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,7 +97,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'NOTES_EOF' > release-notes.md
-          Release v0.3.0 of **yaamp-android** (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
+          Release v0.4.0 of **yaamp-android** (Winamp 2.8 + встроенная Яндекс Музыка Lossless FLAC).
 
           ### Что нового
           - **Растягиваемый комбинированный виджет** с настраиваемыми блоками (Плеер, Яндекс Музыка с вкладками Моя волна / Лайки / Чарт, Плейлист) и выбором их порядка в настройках виджета

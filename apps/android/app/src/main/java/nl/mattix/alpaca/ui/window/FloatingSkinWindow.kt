@@ -151,7 +151,8 @@ fun FloatingSkinWindow(
             // from there
             drag.syncToLayout()
         }
-        val bounded = WindowBounds.clamp(place(), size, screen, titleH)
+        val liveCarry = if (id in state.walCarriedIds) state.walCarryDelta else IntOffset.Zero
+        val bounded = WindowBounds.clamp(place() + liveCarry, size, screen, titleH)
         val rect = screen.rectOf(bounded, size)
         SideEffect { state.windowRects[id] = rect }
         DisposableEffect(id) {

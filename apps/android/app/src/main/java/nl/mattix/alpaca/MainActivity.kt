@@ -113,7 +113,12 @@ class MainActivity : ComponentActivity() {
                 player.state.setWindowOpen(WindowStore.PLAYLIST, true) { player.state.plVisible = true }
             }
             WindowStore.LIBRARY -> {
-                player.state.setWindowOpen(WindowStore.LIBRARY, true) { player.libraryOps.open() }
+                val findMode = intent.getBooleanExtra(OPEN_LIBRARY_FIND, false)
+                intent.removeExtra(OPEN_LIBRARY_FIND)
+                player.state.setWindowOpen(WindowStore.LIBRARY, true) {
+                    player.libraryOps.open()
+                    if (findMode) player.libraryOps.switchCategory(nl.mattix.alpaca.state.LibraryOps.Category.FIND)
+                }
             }
         }
     }
@@ -221,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
         /** A window id to open and attach when launched from the home screen widget. */
         const val OPEN_WINDOW = "nl.mattix.andamp.open_window"
+        const val OPEN_LIBRARY_FIND = "nl.mattix.andamp.open_library_find"
     }
 }
 

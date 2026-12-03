@@ -285,6 +285,20 @@ internal fun WalLayer(
         val keep = with(LocalDensity.current) { WalPlacement.KEEP_DP.dp.roundToPx() }
         val shift = if (home == null || move == null) null else WalPlacement.held(move, home.stack, box, keep)
         val ready = if (fitted == null || shift == null) home else WalPlacement.of(box, fitted, scale, shift)
+        val carry = remember(surface, state) { WalMonolithicCarry() }
+        // Synchronously compute live virtual main rect and update walCarryDelta in the EXACT SAME Compose frame!
+        val liveMainRect =
+            ready?.let { p ->
+                fitted?.classicRects?.get("main")?.let { r ->
+                    IntRect(
+                        Math.floorDiv((p.stack.left + r.left * p.skinScale).roundToInt(), p.scale),
+                        Math.floorDiv((p.stack.top + r.top * p.skinScale).roundToInt(), p.scale),
+                        -Math.floorDiv(-(p.stack.left + r.right * p.skinScale).roundToInt(), p.scale),
+                        -Math.floorDiv(-(p.stack.top + r.bottom * p.skinScale).roundToInt(), p.scale),
+                    )
+                }
+            }
+        carry.sync(state, liveMainRect)
         val last = remember(surface) { mutableStateOf<WalPlacement?>(null) }
         SideEffect { if (ready != null) last.value = ready }
         val fitNow by rememberUpdatedState(fit)
@@ -316,7 +330,7 @@ internal fun WalLayer(
             }
             // the magnifier a hold on a small control opens (Tap assist), over the stack
             val lens = remember(surface) { mutableStateOf<WalLens?>(null) }
-            WalCanvas(parts, state, placed, drag, IntSize(constraints.maxWidth, constraints.maxHeight)) { lens.value = it }
+            WalCanvas(parts, state, placed, drag, carry, IntSize(constraints.maxWidth, constraints.maxHeight)) { lens.value = it }
             fitted?.visRect?.let { WalVisualizer(parts, state, placed, it.toIntRect(), drag) }
             WalLensLayer(surface, lens.value, placed)
         }
@@ -365,31 +379,7 @@ private fun WalTurn(
                                         skinRects["equalizer"]?.let { put(WindowStore.EQ, toVirtual(it)) }
                                         skinRects["pledit"]?.let { put(WindowStore.PLAYLIST, toVirtual(it)) }
                                     }
-                                val prevMain = state.windowRects[WindowStore.MAIN]
                                 val nextMain = mapped[WindowStore.MAIN]
-                                // If MAIN moved inside walkit, carry any docked Compose windows (LIBRARY, MILKDROP, SKINS) along!
-                                if (prevMain != null && nextMain != null && !dragging()) {
-                                    val dx = nextMain.left - prevMain.left
-                                    val dy = nextMain.top - prevMain.top
-                                    if (prevMain.size == nextMain.size && (dx != 0 || dy != 0)) {
-                                        val externalIds = setOf(WindowStore.LIBRARY, WindowStore.MILKDROP, WindowStore.SKINS)
-                                        val carriedExternal =
-                                            DockGroup.of(WindowStore.MAIN, state.windowRects).filter { it in externalIds }
-                                        carriedExternal.forEach { member ->
-                                            val memberRect = state.windowRects[member] ?: return@forEach
-                                            val fromOffset = state.offsetOfWindow(member) ?: return@forEach
-                                            val handle = state.windowHandles[member] ?: 14
-                                            val moved =
-                                                WindowBounds.clamp(
-                                                    IntOffset(fromOffset.x + dx, fromOffset.y + dy),
-                                                    memberRect.size,
-                                                    state.screen(),
-                                                    handle,
-                                                )
-                                            state.placeWindow(member, moved)
-                                        }
-                                    }
-                                }
                                 // If any classic window changed height, shift Compose windows docked below it
                                 mapped.forEach { (id, nextRect) ->
                                     val prev = state.windowRects[id]
@@ -637,6 +627,7 @@ private fun WalCanvas(
     state: WinampState,
     placed: WalPlacement,
     drag: WalDrag,
+    carry: WalMonolithicCarry,
     layer: IntSize,
     onLens: (WalLens?) -> Unit,
 ) {
@@ -682,6 +673,7 @@ private fun WalCanvas(
                             val point = placedNow.pointAt(at.toOffset())
                             // measured as the menu opens, from the rect the menus read then
                             parts.actions.pressAt = { placedNow.anchorAt(point, state.windowRects[WindowStore.MAIN]) }
+                            carry.begin(state, state.windowRects[WindowStore.MAIN])
                         },
                         // the skin's menu where the press found one, else the main menu
                         onLongPress = { _, seq ->
@@ -699,7 +691,13 @@ private fun WalCanvas(
                         drag = drag,
                         lens = WalLensHost({ state.tapAssist }, { placedNow }, { layerNow }, density.density) { onLensNow(it) },
                     )
-                awaitEachGesture { walGesture(touch) { surface.menu != null } }
+                awaitEachGesture {
+                    try {
+                        walGesture(touch) { surface.menu != null }
+                    } finally {
+                        carry.commit(state)
+                    }
+                }
             }.drawBehind {
                 val frame = surface.frames.intValue
                 val redraws = WalRender.redraws.intValue
@@ -713,4 +711,82 @@ private fun WalCanvas(
                 }
             },
     )
+}
+
+/**
+ * Latches external Compose windows (LIBRARY, MILKDROP, SKINS) docked to MAIN when a touch starts
+ * on WalCanvas, updates [WinampState.walCarryDelta] synchronously during composition on every
+ * frame of a walkit drag (zero-frame lag, no wobbling), and commits final offsets on release.
+ */
+private class WalMonolithicCarry {
+    var active = false
+    var startMainTopLeft: IntOffset? = null
+    var startOffsets: Map<String, IntOffset> = emptyMap()
+    var lastDelta: IntOffset = IntOffset.Zero
+
+    fun begin(
+        state: WinampState,
+        mainRect: IntRect?,
+    ) {
+        if (mainRect == null) return
+        val externalIds = setOf(WindowStore.LIBRARY, WindowStore.MILKDROP, WindowStore.SKINS)
+        val members = DockGroup.of(WindowStore.MAIN, state.windowRects).filter { it in externalIds }.toSet()
+        if (members.isEmpty()) {
+            reset(state)
+            return
+        }
+        val offsets = members.mapNotNull { id -> state.offsetOfWindow(id)?.let { id to it } }.toMap()
+        if (offsets.isEmpty()) {
+            reset(state)
+            return
+        }
+        active = true
+        startMainTopLeft = mainRect.topLeft
+        startOffsets = offsets
+        lastDelta = IntOffset.Zero
+        state.walCarriedIds = offsets.keys
+        state.walCarryDelta = IntOffset.Zero
+    }
+
+    fun sync(
+        state: WinampState,
+        currentMainRect: IntRect?,
+    ) {
+        if (!active) return
+        val start = startMainTopLeft ?: return
+        val now = currentMainRect ?: return
+        val delta = IntOffset(now.left - start.x, now.top - start.y)
+        if (delta != lastDelta) {
+            lastDelta = delta
+            state.walCarryDelta = delta
+        }
+    }
+
+    fun commit(state: WinampState) {
+        if (!active) return
+        val delta = lastDelta
+        if (delta != IntOffset.Zero) {
+            startOffsets.forEach { (id, fromOffset) ->
+                val rect = state.windowRects[id]
+                val handle = state.windowHandles[id] ?: 14
+                val next =
+                    if (rect != null) {
+                        WindowBounds.clamp(IntOffset(fromOffset.x + delta.x, fromOffset.y + delta.y), rect.size, state.screen(), handle)
+                    } else {
+                        IntOffset(fromOffset.x + delta.x, fromOffset.y + delta.y)
+                    }
+                state.placeWindow(id, next)
+            }
+        }
+        reset(state)
+    }
+
+    fun reset(state: WinampState) {
+        active = false
+        startMainTopLeft = null
+        startOffsets = emptyMap()
+        lastDelta = IntOffset.Zero
+        if (state.walCarriedIds.isNotEmpty()) state.walCarriedIds = emptySet()
+        if (state.walCarryDelta != IntOffset.Zero) state.walCarryDelta = IntOffset.Zero
+    }
 }

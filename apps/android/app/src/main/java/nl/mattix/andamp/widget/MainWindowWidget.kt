@@ -7,7 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import nl.mattix.alpaca.state.WindowStore
+import nl.mattix.alpaca.widget.WidgetBlock
 import nl.mattix.alpaca.widget.WidgetControl
 import nl.mattix.alpaca.widget.WidgetFlash
 import nl.mattix.alpaca.widget.WidgetIntents
@@ -64,27 +64,12 @@ class MainWindowWidget : AppWidgetProvider() {
             return
         }
         WidgetIntents.readIndex(intent, WidgetIntents.ACTION_LIB_TAB)?.let { tab ->
-            if (tab == 4) {
-                // FIND tab opens native Library in the app directly so keyboard works smoothly
-                WidgetIntents.openWindow(context, WindowStore.LIBRARY).send()
-            } else {
-                WidgetTrackCache.selectTab(context, tab)
-            }
+            WidgetTrackCache.selectTab(context, tab)
             holdUntilSent()
             return
         }
         if (intent.action == WidgetIntents.ACTION_LIB_UP) {
             WidgetTrackCache.goUpOrRefresh(context)
-            holdUntilSent()
-            return
-        }
-        WidgetIntents.readIndex(intent, WidgetIntents.ACTION_LIB_ROW)?.let { row ->
-            WidgetTrackCache.tapRow(context, row)
-            holdUntilSent()
-            return
-        }
-        WidgetIntents.readScroll(intent)?.let { (delta, visible) ->
-            WidgetTrackCache.scrollBy(context, delta, visible)
             holdUntilSent()
             return
         }
@@ -98,8 +83,12 @@ class MainWindowWidget : AppWidgetProvider() {
             holdUntilSent()
             return
         }
-        WidgetIntents.readIndex(intent, WidgetIntents.ACTION_PL_ROW)?.let { row ->
-            WidgetTrackCache.tapPlaylistRow(context, row)
+        WidgetIntents.readListClick(intent)?.let { (block, position) ->
+            when (block) {
+                WidgetBlock.LIBRARY -> WidgetTrackCache.tapRow(context, position)
+                WidgetBlock.PLAYLIST -> WidgetTrackCache.tapPlaylistRow(context, position)
+                else -> Unit
+            }
             holdUntilSent()
             return
         }
