@@ -137,11 +137,13 @@ object PlayerOverlay {
                             originY = display.statusBar,
                         ) ?: IntRect(0, 0, 1, 1)
                     val modal = vm.state.modalShowing
+                    val searching = vm.libraryOps.searching
+                    val interactive = modal || searching
                     // the preference itself, not the whole gate: the gate also says "not now" while
                     // the activity is in front, and that is for the activity to act on
                     val stillWanted = vm.overlayOps.gate.wanted
                     // the touch window follows the windows; the picture never
-                    // moves - and while a modal is up the roles swap, see setModal
+                    // moves - and while a modal or search is up the roles swap, see setModal
                     SideEffect {
                         // the clutter bar's A can switch the floating window off from inside the
                         // floating window, so the window follows the preference. Posted, because
@@ -150,7 +152,8 @@ object PlayerOverlay {
                             picture?.post { hide() }
                             return@SideEffect
                         }
-                        setModal(windows, modal)
+                        setModal(windows, interactive)
+                        setFocusable(windows, interactive)
                         resize(windows, here)
                     }
                     // not once it is switched off: the app is the surface that lays the player
@@ -326,12 +329,39 @@ object PlayerOverlay {
     ) {
         val shown = picture ?: return
         val forPicture = pictureParams ?: return
-        forPicture.flags =
+        val nextFlags =
             if (on) {
                 forPicture.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             } else {
                 forPicture.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             }
+        if (nextFlags == forPicture.flags) return
+        forPicture.flags = nextFlags
+        runCatching { windows.updateViewLayout(shown, forPicture) }
+    }
+
+    /** Clears FLAG_NOT_FOCUSABLE while search or a modal needs the software keyboard. */
+    private fun setFocusable(
+        windows: WindowManager,
+        on: Boolean,
+    ) {
+        val shown = picture ?: return
+        val forPicture = pictureParams ?: return
+        val nextFlags =
+            if (on) {
+                forPicture.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            } else {
+                forPicture.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            }
+        val nextSoftInput =
+            if (on) {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+            }
+        if (nextFlags == forPicture.flags && nextSoftInput == forPicture.softInputMode) return
+        forPicture.flags = nextFlags
+        forPicture.softInputMode = nextSoftInput
         runCatching { windows.updateViewLayout(shown, forPicture) }
     }
 

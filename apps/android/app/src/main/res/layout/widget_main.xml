@@ -22,8 +22,8 @@
 
         <ListView
             android:id="@+id/widget_top0_list"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#00000000"
             android:cacheColorHint="#00000000"
             android:divider="#00000000"
@@ -57,8 +57,8 @@
 
         <ListView
             android:id="@+id/widget_top1_list"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#00000000"
             android:cacheColorHint="#00000000"
             android:divider="#00000000"
@@ -253,8 +253,8 @@
 
         <ListView
             android:id="@+id/widget_bot0_list"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#00000000"
             android:cacheColorHint="#00000000"
             android:divider="#00000000"
@@ -288,8 +288,8 @@
 
         <ListView
             android:id="@+id/widget_bot1_list"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#00000000"
             android:cacheColorHint="#00000000"
             android:divider="#00000000"
@@ -323,8 +323,8 @@
 
         <ListView
             android:id="@+id/widget_bot2_list"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#00000000"
             android:cacheColorHint="#00000000"
             android:divider="#00000000"

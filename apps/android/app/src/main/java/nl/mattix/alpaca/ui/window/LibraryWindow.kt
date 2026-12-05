@@ -106,6 +106,15 @@ fun LibraryWindow(
                 s.windowRects[WindowStore.PLAYLIST],
             ).maxByOrNull { it.bottom }
         val docked = anchorRect?.let { IntOffset(it.left, it.bottom) }
+        val libRect = s.windowRects[WindowStore.LIBRARY]
+        LaunchedEffect(anchorRect, libRect, s.libraryOffset) {
+            if (anchorRect != null && libRect != null && s.libraryOffset != null &&
+                kotlin.math.abs(libRect.left - anchorRect.left) <= DockGroup.FLUSH_SLACK &&
+                kotlin.math.abs(libRect.top - anchorRect.bottom) <= DockGroup.FLUSH_SLACK
+            ) {
+                s.libraryOffset = null
+            }
+        }
         // the smaller of what fits and what the listener asked for; the ask itself is
         // not overwritten
         val rowH = s.rowHeight.px
@@ -134,7 +143,15 @@ fun LibraryWindow(
                     height = layout.height(frame),
                     offset = s.libraryOffset,
                     docked = docked,
-                    onMove = { place -> s.libraryOffset = place },
+                    onMove = { place ->
+                        val size = IntSize(layout.width, layout.height(frame))
+                        val landed = screen.topLeftOf(place, size)
+                        val reDocked =
+                            docked != null &&
+                                kotlin.math.abs(landed.x - docked.x) <= WindowSnap.SNAP_DISTANCE &&
+                                kotlin.math.abs(landed.y - docked.y) <= WindowSnap.SNAP_DISTANCE
+                        s.libraryOffset = if (reDocked) null else place
+                    },
                     onClose = { s.libraryOpen = false },
                     id = WindowStore.LIBRARY,
                     onResizeRaw = { grab ->

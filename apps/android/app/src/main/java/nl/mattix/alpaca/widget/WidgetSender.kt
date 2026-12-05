@@ -374,22 +374,40 @@ internal object WidgetSender {
                 WidgetTrackCache.ensureInitialized(context)
             }
 
+            val eqHeightPx = (116 * layout.factor).toInt().coerceAtLeast(minPanelPx)
             val playerIdx = active.indexOf(WidgetBlock.PLAYER).coerceAtLeast(0)
-            val topBlocks = active.subList(0, playerIdx).take(TOP_SLOTS.size)
-            val botBlocks = active.subList((playerIdx + 1).coerceAtMost(active.size), active.size).take(BOT_SLOTS.size)
-            val shownExtras = topBlocks + botBlocks
+            val rawTop = active.subList(0, playerIdx).take(TOP_SLOTS.size)
+            val rawBot = active.subList((playerIdx + 1).coerceAtMost(active.size), active.size).take(BOT_SLOTS.size)
 
-            val eqHeightPx = if (WidgetBlock.EQ in shownExtras) (116 * layout.factor).toInt() else 0
+            // Fit as many enabled extra panels as actually fit in extraHeightPx (always at least 1 if extraHeightPx >= minPanelPx)
+            val fittedTop = mutableListOf<WidgetBlock>()
+            val fittedBot = mutableListOf<WidgetBlock>()
+            var usedPx = 0
+            fun tryFit(block: WidgetBlock, target: MutableList<WidgetBlock>) {
+                val needed = if (block == WidgetBlock.EQ) eqHeightPx else minPanelPx
+                if (fittedTop.isEmpty() && fittedBot.isEmpty()) {
+                    target.add(block)
+                    usedPx += needed
+                } else if (usedPx + needed <= extraHeightPx) {
+                    target.add(block)
+                    usedPx += needed
+                }
+            }
+            rawTop.forEach { tryFit(it, fittedTop) }
+            rawBot.forEach { tryFit(it, fittedBot) }
+
+            val shownExtras = fittedTop + fittedBot
+            val usedEqPx = if (WidgetBlock.EQ in shownExtras) eqHeightPx else 0
             val listBlocksCount = shownExtras.count { it == WidgetBlock.LIBRARY || it == WidgetBlock.PLAYLIST }
-            val remainingForLists = (extraHeightPx - eqHeightPx).coerceAtLeast(minPanelPx * listBlocksCount.coerceAtLeast(1))
+            val remainingForLists = (extraHeightPx - usedEqPx).coerceAtLeast(minPanelPx * listBlocksCount.coerceAtLeast(1))
             val perListPx = if (listBlocksCount > 0) (remainingForLists / listBlocksCount).coerceAtLeast(minPanelPx) else minPanelPx
 
             val activeListIds = mutableListOf<Int>()
             TOP_SLOTS.forEachIndexed { i, slot ->
-                renderSlot(widgetId, topBlocks.getOrNull(i), slot, state, perListPx)?.let(activeListIds::add)
+                renderSlot(widgetId, fittedTop.getOrNull(i), slot, state, perListPx)?.let(activeListIds::add)
             }
             BOT_SLOTS.forEachIndexed { i, slot ->
-                renderSlot(widgetId, botBlocks.getOrNull(i), slot, state, perListPx)?.let(activeListIds::add)
+                renderSlot(widgetId, fittedBot.getOrNull(i), slot, state, perListPx)?.let(activeListIds::add)
             }
             return activeListIds
         }
@@ -442,12 +460,18 @@ internal object WidgetSender {
             var boundListId: Int? = null
             if (listRect != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 views.setViewVisibility(ids.list, View.VISIBLE)
-                place(ids.list, listRect.x, listRect.y, listRect.w, listRect.h)
+                val endMargin = (rendered.widthPx - listRect.x - listRect.w).coerceAtLeast(0)
+                val bottomMargin = (rendered.heightPx - listRect.y - listRect.h).coerceAtLeast(0)
+                views.setViewLayoutMargin(ids.list, RemoteViews.MARGIN_START, listRect.x.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutMargin(ids.list, RemoteViews.MARGIN_TOP, listRect.y.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutMargin(ids.list, RemoteViews.MARGIN_END, endMargin.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                views.setViewLayoutMargin(ids.list, RemoteViews.MARGIN_BOTTOM, bottomMargin.toFloat(), TypedValue.COMPLEX_UNIT_PX)
                 val svc =
                     Intent(context, WidgetListService::class.java).apply {
                         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                         putExtra(WidgetListService.EXTRA_BLOCK, block.name)
-                        data = Uri.parse("yaamp://widget/$widgetId/${ids.list}/${block.name}/${WidgetTrackCache.revision}")
+                        // Stable URI per (widgetId, list, block) so notifyAppWidgetViewDataChanged keeps scroll position
+                        data = Uri.parse("yaamp://widget/$widgetId/${ids.list}/${block.name}")
                     }
                 @Suppress("DEPRECATION")
                 views.setRemoteAdapter(ids.list, svc)
@@ -467,7 +491,13 @@ internal object WidgetSender {
             }
             rendered.headerRect?.let { rect ->
                 place(ids.header, rect.x, rect.y, rect.w, rect.h)
-                views.setOnClickPendingIntent(ids.header, WidgetIntents.libUp(context))
+                val headerPi =
+                    if (WidgetTrackCache.page.canGoBack) {
+                        WidgetIntents.libUp(context)
+                    } else {
+                        WidgetIntents.openLibraryFind(context)
+                    }
+                views.setOnClickPendingIntent(ids.header, headerPi)
             }
             rendered.playRect?.let { rect ->
                 place(ids.play, rect.x, rect.y, rect.w, rect.h)

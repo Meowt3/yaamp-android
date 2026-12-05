@@ -72,8 +72,8 @@ data class WidgetSettings(
     val openOnLogo: Boolean = false,
     val volumeControl: Boolean = false,
     val showLibraryBlock: Boolean = true,
-    val showPlaylistBlock: Boolean = false,
-    val showEqBlock: Boolean = false,
+    val showPlaylistBlock: Boolean = true,
+    val showEqBlock: Boolean = true,
     val blockOrder: List<WidgetBlock> = DEFAULT_BLOCK_ORDER,
 ) {
     val activeBlocks: List<WidgetBlock>
@@ -130,8 +130,8 @@ data class WidgetSettings(
                 openOnLogo = p.getBoolean(KEY_LOGO, false),
                 volumeControl = p.getBoolean(KEY_VOLUME, false),
                 showLibraryBlock = p.getBoolean(KEY_SHOW_LIBRARY, true),
-                showPlaylistBlock = p.getBoolean(KEY_SHOW_PLAYLIST, false),
-                showEqBlock = p.getBoolean(KEY_SHOW_EQ, false),
+                showPlaylistBlock = p.getBoolean(KEY_SHOW_PLAYLIST, true),
+                showEqBlock = p.getBoolean(KEY_SHOW_EQ, true),
                 blockOrder = normalizedOrder(rawOrder),
             )
         }

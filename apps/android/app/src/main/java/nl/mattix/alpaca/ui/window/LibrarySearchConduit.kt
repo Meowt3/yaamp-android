@@ -44,6 +44,7 @@ internal fun LibrarySearchConduit(
     var value by remember { mutableStateOf(TextFieldValue(ops.query, TextRange(ops.query.length))) }
     LaunchedEffect(ops.searchEpoch) {
         value = TextFieldValue(ops.query, TextRange(ops.query.length))
+        kotlinx.coroutines.delay(50)
         focus.requestFocus()
         keyboard?.show()
     }

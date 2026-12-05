@@ -117,7 +117,10 @@ class MainActivity : ComponentActivity() {
                 intent.removeExtra(OPEN_LIBRARY_FIND)
                 player.state.setWindowOpen(WindowStore.LIBRARY, true) {
                     player.libraryOps.open()
-                    if (findMode) player.libraryOps.switchCategory(nl.mattix.alpaca.state.LibraryOps.Category.FIND)
+                }
+                if (findMode) {
+                    player.libraryOps.switchCategory(nl.mattix.alpaca.state.LibraryOps.Category.FIND)
+                    player.libraryOps.startSearch()
                 }
             }
         }

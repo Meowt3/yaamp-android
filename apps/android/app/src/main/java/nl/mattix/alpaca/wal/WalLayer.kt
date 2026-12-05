@@ -234,14 +234,8 @@ internal fun WalLayer(
                         group.release()
                         group.ensure(stateNow, WindowStore.MAIN)
                     },
-                    onShift = { travelledPx ->
-                        val s = scaleNow.coerceAtLeast(1)
-                        val travelledVirtual =
-                            IntOffset(
-                                (travelledPx.x.toFloat() / s).roundToInt(),
-                                (travelledPx.y.toFloat() / s).roundToInt(),
-                            )
-                        group.carry(stateNow, WindowStore.MAIN, travelledVirtual)
+                    onShift = { _ ->
+                        // WalMonolithicCarry handles zero-lag carry of docked external windows synchronously
                     },
                     onEndDrag = { group.release() },
                     snapTarget = { asked, home, box, snapPx ->
@@ -296,7 +290,7 @@ internal fun WalLayer(
                         -Math.floorDiv(-(p.stack.left + r.right * p.skinScale).roundToInt(), p.scale),
                         -Math.floorDiv(-(p.stack.top + r.bottom * p.skinScale).roundToInt(), p.scale),
                     )
-                }
+                } ?: p.window
             }
         carry.sync(state, liveMainRect)
         val last = remember(surface) { mutableStateOf<WalPlacement?>(null) }
@@ -308,7 +302,12 @@ internal fun WalLayer(
         WalTurn(parts, state, fit = { fitNow }, ready = { readyNow }, dragging = { draggingNow })
         val placed = if (layout == null) null else ready ?: last.value
         // the stack snaps as near as a classic window does
-        SideEffect { drag.placedAt(fit, box, home?.stack, placed?.stack?.topLeft, WindowSnap.SNAP_DISTANCE * scale, keep) }
+        SideEffect {
+            drag.placedAt(fit, box, home?.stack, placed?.stack?.topLeft, WindowSnap.SNAP_DISTANCE * scale, keep)
+            if (liveMainRect != null && state.windowRects[WindowStore.MAIN] != liveMainRect) {
+                state.windowRects[WindowStore.MAIN] = liveMainRect
+            }
+        }
         if (placed == null) {
             var late by remember(surface) { mutableStateOf(false) }
             LaunchedEffect(surface) {

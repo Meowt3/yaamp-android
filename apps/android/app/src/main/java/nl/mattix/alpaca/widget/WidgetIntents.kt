@@ -96,6 +96,7 @@ internal object WidgetIntents {
             context,
             WINDOW_CODE_BASE + (windowId.hashCode() and 0xFF),
             Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.SHOW_THE_APP, true)
                 .putExtra(MainActivity.OPEN_WINDOW, windowId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -107,6 +108,7 @@ internal object WidgetIntents {
             context,
             FIND_CODE,
             Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.SHOW_THE_APP, true)
                 .putExtra(MainActivity.OPEN_WINDOW, WindowStore.LIBRARY)
                 .putExtra(MainActivity.OPEN_LIBRARY_FIND, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
