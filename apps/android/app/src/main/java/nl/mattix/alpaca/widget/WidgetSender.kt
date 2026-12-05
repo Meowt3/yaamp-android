@@ -67,7 +67,8 @@ internal object WidgetSender {
         pressedWidget: String?,
         settings: WidgetSettings,
         skinId: String,
-    ) = "${snapshot.copy(positionSec = 0, writtenAt = 0, bitrateKbps = null)}|$layout|$pressedWidget|$settings|$skinId|${WidgetTrackCache.revision}"
+        boxHeightPx: Int = 0,
+    ) = "${snapshot.copy(positionSec = 0, writtenAt = 0, bitrateKbps = null)}|$layout|$pressedWidget|$settings|$skinId|${WidgetTrackCache.revision}|$boxHeightPx"
 
     /**
      * Whether a patch will not do and the window itself has to go: no layers to patch (below API
@@ -148,7 +149,7 @@ internal object WidgetSender {
             // the skin is part of the chrome, so a new skin repaints the whole window and not only
             // the patches. The key and not the id, so a wallpaper changing under a live skin is a
             // whole window too
-            val chrome = chromeOf(snapshot, layout, state.pressedWidget, settings, skinKey)
+            val chrome = chromeOf(snapshot, layout, state.pressedWidget, settings, skinKey, height)
             val layers = WidgetLayer.entries.associateWith { it.signature(state) }
             // one read, so the frames and their generation come from the same batch
             val visBatch = WidgetVisFrames.batch
