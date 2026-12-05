@@ -4,6 +4,66 @@ What changed for somebody who uses Alpaca, newest first. It is written from the 
 messages, which is why those are conventional (`feat:`, `fix:`, `change:`). `docs:` and
 `chore:` commits do not appear here.
 
+## [0.18.0](https://github.com/Meowt3/yaamp-android/compare/v0.17.0...v0.18.0) (2026-12-05)
+
+
+### New
+
+* a modern skin's windows can sit apart on the player, as on Winamp's desktop ([#196](https://github.com/Meowt3/yaamp-android/issues/196)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* Alpaca's links go to alpaca.fm and plug-in links from it open the app ([#213](https://github.com/Meowt3/yaamp-android/issues/213)) ([1789e57](https://github.com/Meowt3/yaamp-android/commit/1789e575dc4a104386867e73d04ed28cf55d1b6c))
+* classic skins are now drawn as Winamp draws them, with no switch to turn on ([#201](https://github.com/Meowt3/yaamp-android/issues/201)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* classic skins can be drawn as Winamp draws them, with a new renderer to try in Preferences ([#197](https://github.com/Meowt3/yaamp-android/issues/197)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* integrate native Yandex Music source with Lossless FLAC and CI APK build ([3b7d907](https://github.com/Meowt3/yaamp-android/commit/3b7d90749497a8c53c75d35c9cf5ed5421657f9c))
+* modern skins can run on Alpaca's native engine, behind a switch in Preferences ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* modern skins run on Alpaca's native engine only ([#193](https://github.com/Meowt3/yaamp-android/issues/193)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* native My Wave 3 sub-tabs, global Active Track strip/view, Rotor like/dislike/settings2 & versionCode 1800 (v0.5.0) ([554395d](https://github.com/Meowt3/yaamp-android/commit/554395dd8369d3cd7b83cc7f1c6cce3b8381aae9))
+* on Android Auto, your classic skin is drawn as the player draws it ([#204](https://github.com/Meowt3/yaamp-android/issues/204)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* report real Yandex Music stream bitrate and sample rate to Winamp LCD ([d3cedb3](https://github.com/Meowt3/yaamp-android/commit/d3cedb3309ed2924bb1f1beca81d2c6b3f45de3f))
+* send My Wave rotor trackStarted/trackFinished/skip feedback ([1c174a9](https://github.com/Meowt3/yaamp-android/commit/1c174a933dc2f9f54e7559284c35ee0577b8f032))
+* skins in the museum and on the welcome screen are previewed as the player draws them ([#203](https://github.com/Meowt3/yaamp-android/issues/203)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* stretchable combined widget with customizable block order & multi-ABI release CI ([1c1b846](https://github.com/Meowt3/yaamp-android/commit/1c1b8469a26280d5ff4714b4127ba9d2c58514fa))
+* the app icon is an alpaca, on Android, Android Auto and the Mac ([85e56b7](https://github.com/Meowt3/yaamp-android/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the bundled skins carry the alpaca where the bolt was ([85e56b7](https://github.com/Meowt3/yaamp-android/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the home screen widget shows your classic skin as the player draws it ([#202](https://github.com/Meowt3/yaamp-android/issues/202)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the icon is an alpaca seen from the front ([#215](https://github.com/Meowt3/yaamp-android/issues/215)) ([2466e52](https://github.com/Meowt3/yaamp-android/commit/2466e52d09500480f0d7ef68fc9b70317f90ef76))
+* the phone can show the library the core draws ([#297](https://github.com/Meowt3/yaamp-android/issues/297)) ([b54c6d1](https://github.com/Meowt3/yaamp-android/commit/b54c6d1344152db6f8ff2c7e87b3485b581401ea))
+* with the new renderer, a classic skin keeps its menus, playlist marks, multi-row selection and the shade setting ([#199](https://github.com/Meowt3/yaamp-android/issues/199)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* with the new renderer, Alpaca's own skins are drawn as Winamp draws them too, in your wallpaper's colors ([#200](https://github.com/Meowt3/yaamp-android/issues/200)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+
+
+### Changed
+
+* the Android Auto app is called Alpaca Auto ([85e56b7](https://github.com/Meowt3/yaamp-android/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the app is named Alpaca ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the AVS presets that come with the app are the Alpaca pack, favorites kept ([85e56b7](https://github.com/Meowt3/yaamp-android/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the bundled skins say Alpaca in the title bar ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the intro track is called Alpaca Whippin' Intro ([85e56b7](https://github.com/Meowt3/yaamp-android/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* walkit classic and walkit modern replace the built-in skins ([#223](https://github.com/Meowt3/yaamp-android/issues/223)) ([2f59d8e](https://github.com/Meowt3/yaamp-android/commit/2f59d8e755af759b25bf62973a4c7ecbb097acbe))
+
+
+### Fixed
+
+* a classic skin the new renderer cannot draw gives way to Alpaca Dark until the next start ([#205](https://github.com/Meowt3/yaamp-android/issues/205)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* a library tab opens while another list is still loading ([#293](https://github.com/Meowt3/yaamp-android/issues/293)) ([a0c471e](https://github.com/Meowt3/yaamp-android/commit/a0c471e00ab0fac77a9a85ceace466edb08e69fc))
+* auto-lock LibraryWindow to MAIN when placed flush beneath it ([9b1bef8](https://github.com/Meowt3/yaamp-android/commit/9b1bef879dbbb4c684d2940a3d283fa7b2237586))
+* call LibraryOps.enterSearch() in MainActivity ([ccc3f58](https://github.com/Meowt3/yaamp-android/commit/ccc3f5812a1d10930552037ad413ae69f479946b))
+* dock LibraryWindow under main stack, fix 320kbps quality and LCD bitrate readout ([d4cdcd9](https://github.com/Meowt3/yaamp-android/commit/d4cdcd96a1ca5951213779ce97de0185e9f8983a))
+* dock LibraryWindow with WalLayer, endless My Wave, widget window attach, Yaamp icon & rename ([0293922](https://github.com/Meowt3/yaamp-android/commit/02939224268201f91e413b6088a59f502035aa23))
+* Double Size switched on earlier now fills the screen with your skin, and switches off again ([#208](https://github.com/Meowt3/yaamp-android/issues/208)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* eliminate LIB wobble/double-carry, enable multi-panel widget packing, fix widget ListView scroll & FIND/overlay IME search ([12bfebc](https://github.com/Meowt3/yaamp-android/commit/12bfebce1e4473c0a30f71a3a3c1eb4e998cbb38))
+* holding a button or slider no longer pops up the menu ([#209](https://github.com/Meowt3/yaamp-android/issues/209)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* modern skin windows are black where the skin draws nothing, and a stretched background reaches one pixel further, as in Winamp ([#194](https://github.com/Meowt3/yaamp-android/issues/194)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* modern skins that ask for Arial get the matching font on the phone too ([#180](https://github.com/Meowt3/yaamp-android/issues/180)) ([c6cd2c1](https://github.com/Meowt3/yaamp-android/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* real classic window rects for docking, IME search collision, live My Wave list & native skinned widget windows (v0.3.0) ([2098ff8](https://github.com/Meowt3/yaamp-android/commit/2098ff8564b7cad5a8a4909ff16410c593b494c0))
+* resolve ExtraSource type checks in :app and auto-publish APK release ([e63061c](https://github.com/Meowt3/yaamp-android/commit/e63061c02e87658f5a3313d72d9c3579703dfb98))
+* the skin's own visualizer rests while Milkdrop shows, as in Winamp ([#229](https://github.com/Meowt3/yaamp-android/issues/229)) ([e079af0](https://github.com/Meowt3/yaamp-android/commit/e079af045752724daf9d62789f3e27d26d233319))
+* zero-lag monolithic LIBRARY docking, multi-window stretchable native widget with swipe ListView & FIND (v0.4.0) ([38cfd3b](https://github.com/Meowt3/yaamp-android/commit/38cfd3bd0c434c83bee27923798ab0eb9e0d0abe))
+
+
+### Faster
+
+* songs a search finds on Android come in the library's order ([#289](https://github.com/Meowt3/yaamp-android/issues/289)) ([02de1a7](https://github.com/Meowt3/yaamp-android/commit/02de1a76cfae9733ee2cf548d64682ccb98b4be4))
+
 ## [0.17.0](https://github.com/mattijsf/andamp/compare/v0.16.0...v0.17.0) (2026-10-30)
 
 
