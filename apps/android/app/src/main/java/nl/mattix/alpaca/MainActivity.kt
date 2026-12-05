@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (findMode) {
                     player.libraryOps.switchCategory(nl.mattix.alpaca.state.LibraryOps.Category.FIND)
-                    player.libraryOps.startSearch()
+                    player.libraryOps.enterSearch()
                 }
             }
         }
